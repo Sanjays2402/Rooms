@@ -14,11 +14,12 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 fn allowed() -> bool {
     std::env::var("ROOMS_DESKTOP_TESTS").is_ok()
 }
+/// Cargo has moved its test programs around between versions, but never the examples.
 fn example(name: &str) -> PathBuf {
-    let mut p = std::env::current_exe().unwrap();
-    p.pop();
-    p.pop();
-    p.join("examples").join(format!("{name}.exe"))
+    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target"));
+    let p = target.join("debug").join("examples").join(format!("{name}.exe"));
+    assert!(p.exists(), "{} was not built", p.display());
+    p
 }
 struct Panes(Child, Vec<isize>);
 impl Panes {
@@ -56,6 +57,12 @@ fn until(what: &str, seconds: u64, done: impl Fn() -> bool) {
         assert!(Instant::now() < end, "{what}");
         sleep(Duration::from_millis(30));
     }
+}
+
+#[test]
+fn the_stand_in_programs_are_built() {
+    example("panes");
+    example("crash");
 }
 
 #[test]

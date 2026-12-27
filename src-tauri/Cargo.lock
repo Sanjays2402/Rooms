@@ -2732,6 +2732,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "tempfile",
+ "webview2-com",
  "windows",
  "windows-core",
 ]

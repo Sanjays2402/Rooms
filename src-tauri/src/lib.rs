@@ -16,7 +16,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -94,6 +94,7 @@ async fn gone(app: AppHandle) -> Reply<()> {
     if let Some(w) = app.get_webview_window("hall") {
         let _ = w.hide();
     }
+    doze_soon(&app);
     work(&app, |a| a.core.focus_front()).await
 }
 #[tauri::command]
@@ -106,14 +107,47 @@ fn ready(app: AppHandle) {
     let a = app.state::<App>();
     *a.ready.lock().unwrap() = true;
     let waiting = a.waiting.lock().unwrap().take();
-    if let Some(to) = waiting {
-        call(&app, to);
+    match waiting {
+        Some(to) => call(&app, to),
+        None => doze_soon(&app), // started quietly with Windows
     }
 }
 
 fn leave_for_good(app: &AppHandle) {
     app.state::<App>().core.close();
     app.exit(0);
+}
+
+/// Puts the page to sleep, or wakes it. Asleep it runs nothing and hands its memory back, which matters most in a game.
+fn doze(w: &WebviewWindow, asleep: bool) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, TrySuspendCompletedHandler};
+    use windows::core::Interface;
+    let _ = w.with_webview(move |v| unsafe {
+        let c = v.controller();
+        // Being visible again wakes a sleeping page by itself.
+        let _ = c.SetIsVisible(!asleep);
+        let Ok(page) = c.CoreWebView2() else { return };
+        if let Ok(p) = page.cast::<ICoreWebView2_19>() {
+            let _ = p.SetMemoryUsageTargetLevel(if asleep { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+        }
+        if asleep {
+            if let Ok(p) = page.cast::<ICoreWebView2_3>() {
+                let _ = p.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            }
+        }
+    });
+}
+/// Waits a moment first, in case you turn straight round.
+fn doze_soon(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(1500));
+        if let Some(w) = app.get_webview_window("hall") {
+            if !w.is_visible().unwrap_or(true) {
+                doze(&w, true);
+            }
+        }
+    });
 }
 
 /// Lays the hallway over the screen the mouse is on. `to` walks straight into a room.
@@ -131,6 +165,7 @@ fn call(app: &AppHandle, to: Option<String>) {
             let _ = w.set_position(PhysicalPosition::new(p.x, p.y));
             let _ = w.set_size(PhysicalSize::new(s.width, s.height));
         }
+        doze(&w, false);
         let _ = w.show();
     }
     let _ = w.set_focus();

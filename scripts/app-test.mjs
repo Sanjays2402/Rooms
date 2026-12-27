@@ -94,5 +94,30 @@ check(
   'and nothing is left written down',
   JSON.parse(readFileSync(join(data, 'rooms.json'), 'utf8')).hidden.length === 0,
 )
+
+// Memory, measured without the test's debugger attached, because that keeps the page awake.
+await wait(1500)
+const calm = spawn(`${release}/rooms.exe`, { env: { ...process.env, ROOMS_DATA: data }, stdio: 'inherit' })
+const memory = () =>
+  JSON.parse(
+    ps(`$all=Get-CimInstance Win32_Process; $ids=@(${calm.pid}); do { $n=$ids.Count; $ids=@($all | Where-Object { $ids -contains $_.ProcessId -or $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId) } while ($ids.Count -ne $n)
+$use=@{}; Get-CimInstance Win32_PerfRawData_PerfProc_Process | ForEach-Object { $use[[int]$_.IDProcess]=$_.WorkingSetPrivate }
+$rust=0; $web=0; foreach ($p in $all | Where-Object { $ids -contains $_.ProcessId }) { if ($p.Name -eq 'rooms.exe') { $rust+=$use[[int]$p.ProcessId] } else { $web+=$use[[int]$p.ProcessId] } }
+@{ rust=[math]::Round($rust/1MB,1); web=[math]::Round($web/1MB,1) } | ConvertTo-Json -Compress`),
+  )
+await wait(9000)
+const awake = memory()
+photo('app-5-memory')
+ps(`Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.SendKeys]::SendWait('{ESC}')`)
+await wait(12000)
+const asleep = memory()
+console.log(`     memory in the hallway: ${awake.rust} MB Rust, ${awake.web} MB page`)
+console.log(`     memory in a room:      ${asleep.rust} MB Rust, ${asleep.web} MB page`)
+check('sleeps while you are in a room', asleep.web < awake.web * 0.6)
+execFileSync(`${release}/rooms.exe`, { env: { ...process.env, ROOMS_DATA: data } })
+await wait(4000)
+photo('app-6-awake-again')
+check('wakes up again', memory().web > asleep.web)
+execFileSync('taskkill', ['/F', '/IM', 'rooms.exe'])
 panes.kill()
 process.exit()

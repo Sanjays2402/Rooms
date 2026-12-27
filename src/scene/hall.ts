@@ -157,6 +157,10 @@ export class Hall {
     )
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
+  /** Gives back the graphics memory while nobody is in the hallway. `resize` takes it again. */
+  rest() {
+    this.canvas.width = this.canvas.height = 1
+  }
   dispose() {
     cancelAnimationFrame(this.frame)
   }

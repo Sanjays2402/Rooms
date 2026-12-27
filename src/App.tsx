@@ -67,6 +67,9 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     hall.current?.show(view)
   }, [view])
   useLayoutEffect(() => hall.current?.resize(), [size])
+  useEffect(() => {
+    if (phase === 'away') hall.current?.rest()
+  }, [phase])
   useEffect(() => change({ day: dark ? 0 : 1 }), [dark, change])
   useEffect(() => change({ lights: state.rooms.map(lightOf) }), [state.rooms, change])
 
@@ -178,6 +181,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       setPhase('walking')
       change({ cam: inside(i), angle: s.rooms.map((_, k) => (k === i ? OPEN : 0)) })
       live.current.note = s.rooms[i].note
+      hall.current?.resize()
       await fade(1, still ? 0.1 : 0.16)
       if (to && to !== s.current) {
         if (s.settings.walk) await move({ cam: [DOOR_X[i] * 0.55, EYE, 4.2] }, 0.42, [0.3, 0, 0.4, 1])

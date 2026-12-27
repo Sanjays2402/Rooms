@@ -2,10 +2,7 @@
 
 ## Unreleased
 
-- Move a room's door left or right in its Arrange panel, and its key follows the door
-- `--room <name>`, `--hall` and `--back` flags for shortcuts and scripts, also when Rooms is already open
-
-## 0.1.0
+## 0.1.0 - 2026-12-27
 
 The first version.
 
@@ -19,3 +16,5 @@ The first version.
 - Follows light and dark mode, and softens its detail on slower computers
 - Sleeps while you are in a room
 - Brings every window back if it stops unexpectedly
+- Move a room's door left or right in its Arrange panel, and its key follows the door
+- `--room <name>`, `--hall` and `--back` flags for shortcuts and scripts, also when Rooms is already open

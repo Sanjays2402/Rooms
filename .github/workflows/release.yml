@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build, e.g. v0.1.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build installer and open a draft release
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+
+      - run: npm ci
+
+      - name: Build the installer
+        run: npm run app:build
+
+      - name: Checksum the installer and write the notes
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No installer was built." }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($exe.Name)" | Set-Content "$($exe.FullName).sha256" -Encoding ascii
+          "TAG=$tag" >> $env:GITHUB_ENV
+          "INSTALLER=$($exe.FullName)" >> $env:GITHUB_ENV
+
+          $notes = @'
+          ## Rooms ${{ inputs.tag || github.ref_name }}
+
+          Leave a room and come back to it exactly as it was.
+
+          The first version. Two rooms, Work and Game, with a hallway between them and space for two more; a window can come along to the next room, and a game can open its door by itself.
+
+          ### Install
+
+          Run the installer below. It installs Rooms for your user only, so it needs no administrator rights. Windows 10 or 11 is needed.
+
+          This build is not signed yet, so Windows may ask you to confirm before it starts.
+
+          ### Verify the download
+
+          ```powershell
+          Get-FileHash .\Rooms-*.exe -Algorithm SHA256
+          ```
+
+          The hash should match the `.sha256` file beside the installer.
+
+          ### Good to know
+
+          - Nothing is ever closed. Rooms only hides windows, and brings them all back if it stops unexpectedly.
+          - Rooms asks for no account, and sends nothing anywhere.
+          - `Ctrl + Alt + R` steps into the hallway, `Ctrl + Alt + 1` to `4` walks straight to a room, and `Esc` goes back.
+          - `Rooms.exe --room Game`, `--hall` and `--back` work from a shortcut or a script.
+
+          Something stayed behind, reopened wrong or felt slow? Open an issue with your Windows version and what you did.
+          '@
+          $notes | Set-Content release-notes.md -Encoding utf8
+
+      - name: Open a draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG $env:INSTALLER "$env:INSTALLER.sha256" `
+            --draft `
+            --title "Rooms $env:TAG" `
+            --notes-file release-notes.md

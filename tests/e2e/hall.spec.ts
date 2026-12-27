@@ -104,6 +104,46 @@ test('arranges a room', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Sound comes from' })).toContainText('Headset')
 })
 
+test('takes a window along to the next room', async ({ page }) => {
+  await open(page)
+  const mail = page.getByRole('button', { name: 'Take Mail with you' })
+  await mail.click()
+  await expect(mail).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: 'Work' })).toContainText('1 window coming with you')
+  await page.getByRole('button', { name: 'Enter Game', exact: true }).click()
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await expect(page.getByRole('region', { name: 'Work' })).toContainText('3 windows waiting')
+  await expect(page.getByRole('button', { name: 'Take Mail with you' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+})
+
+test('adds rooms until the hallway is full, and removes one', async ({ page }) => {
+  await open(page)
+  for (const name of ['Movie', 'Study']) {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('dialog').getByRole('button', { name }).click()
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('dialog')).toContainText('The hallway is full')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('4')
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await here(page, 'Study')
+  await page.getByRole('button', { name: /^Enter Work, 4/ }).focus()
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  await page.getByRole('button', { name: 'Remove…' }).click()
+  await page.getByRole('button', { name: 'Remove Work' }).click()
+  await expect(page.getByRole('region', { name: 'Work' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Take Mail with you' })).toBeVisible() // its windows came here
+})
+
 test('brings everything back, and asks before quitting', async ({ page }) => {
   await open(page, '?taken')
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -122,14 +162,15 @@ test('fades instead of walking when motion is reduced', async ({ page }) => {
   await phase(page, 'away')
 })
 
-for (const [width, height] of [
-  [1024, 768],
-  [1280, 1024],
-  [3440, 1440],
+for (const [width, height, more] of [
+  [1024, 768, 0],
+  [1280, 1024, 1],
+  [1280, 800, 2],
+  [3440, 1440, 2],
 ])
-  test(`everything fits at ${width} × ${height}`, async ({ page }) => {
+  test(`${more + 2} rooms fit at ${width} × ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height })
-    await open(page)
+    await open(page, `?more=${more}`)
     const paper = page.getByLabel(/A note for/)
     for (const x of [
       paper,
@@ -157,7 +198,7 @@ test('long names and notes stay inside their place', async ({ page }) => {
 for (const colorScheme of ['dark', 'light'] as const)
   test(`has no accessibility problems, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-    await open(page, '?note=Hello')
+    await open(page, '?note=Hello&more=1')
     const check = async (where: string) => {
       await page.waitForTimeout(300)
       const { violations } = await new AxeBuilder({ page }).analyze()

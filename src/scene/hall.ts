@@ -1,4 +1,4 @@
-import { DOOR, FRAGMENT, ROOM_COUNT, VERTEX } from './shader'
+import { DOOR, FRAGMENT, MAX_ROOMS, VERTEX } from './shader'
 
 export type Vec3 = [number, number, number]
 export interface Light {
@@ -11,11 +11,21 @@ export interface View {
   angle: number[]
   glow: number[]
   lights: Light[]
+  doors: number[]
 }
-/** Where the doors stand, in metres. */
-export const DOOR_X = [-1.42, 1.42]
+/** Where the doors stand, in metres. More doors stand closer together. */
+export function doorsFor(count: number): number[] {
+  const apart = [0, 0, 2.84, 2.3, 1.95][count] ?? 1.95
+  return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * apart)
+}
 export const LENS = { half: 0.352, shift: 0.036 }
-export const HOME: Vec3 = [0, 1.45, 6.3]
+export const EYE = 1.45
+/** Far enough back to see every door, with enough wall at each end for a note you can still read. */
+export function homeFor(doors: number[], width: number, height: number): Vec3 {
+  const outer = Math.max(...doors) + DOOR.width / 2,
+    note = 200
+  return [0, EYE, Math.max(6.3, (outer * height) / (2 * LENS.half * Math.max(80, width / 2 - note)))]
+}
 
 /** Where a point on the wall lands on screen, so words and paper can sit exactly on the architecture. */
 export function project(x: number, y: number, view: Pick<View, 'cam'>, width: number, height: number, z = 0) {
@@ -27,9 +37,9 @@ export function project(x: number, y: number, view: Pick<View, 'cam'>, width: nu
     scale: k,
   }
 }
-export function doorBox(i: number, view: Pick<View, 'cam'>, width: number, height: number) {
-  const a = project(DOOR_X[i] - DOOR.width / 2, DOOR.height, view, width, height),
-    b = project(DOOR_X[i] + DOOR.width / 2, 0, view, width, height)
+export function doorBox(i: number, view: Pick<View, 'cam' | 'doors'>, width: number, height: number) {
+  const a = project(view.doors[i] - DOOR.width / 2, DOOR.height, view, width, height),
+    b = project(view.doors[i] + DOOR.width / 2, 0, view, width, height)
   return { left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y, scale: a.scale }
 }
 
@@ -112,21 +122,30 @@ export class Hall {
       this.draw()
     }
   }
-  /** Times one small drawing, once, so a slow computer gets a softer picture instead of a jerky walk. */
+  /**
+   * Times the drawing, once, so a slow computer gets a softer picture instead of a jerky walk. It starts tiny and grows
+   * until the time is long enough to trust: on a fast card, a tiny picture takes no longer than asking for it.
+   */
   private measure() {
     if (this.cost !== null || !this.view) return this.cost ?? 0
     const { gl } = this,
-      [w, h] = [160, 100],
       done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
-    this.canvas.width = w
-    this.canvas.height = h
     this.samples = 4
-    this.draw()
-    done() // the first drawing also prepares the shader, so it doesn't count
-    const start = performance.now()
-    for (let i = 0; i < 3; i++) this.draw()
-    done()
-    return (this.cost = (performance.now() - start) / (3 * w * h * 4))
+    for (let w = 128; ; w *= 2) {
+      const h = Math.round(w * 0.6)
+      this.canvas.width = w
+      this.canvas.height = h
+      this.draw()
+      done() // the first drawing also prepares the shader, so it doesn't count
+      let best = Infinity
+      for (let i = 0; i < 2; i++) {
+        const start = performance.now()
+        this.draw()
+        done()
+        best = Math.min(best, performance.now() - start)
+      }
+      if (best > 6 || w >= 2048) return (this.cost = best / (w * h * 4))
+    }
   }
   show(view: View) {
     this.view = view
@@ -144,16 +163,20 @@ export class Hall {
     gl.uniform2f(this.u('uLens'), LENS.half, LENS.shift)
     gl.uniform1f(this.u('uDay'), v.day)
     gl.uniform1i(this.u('uSamples'), this.samples)
-    gl.uniform1fv(this.u('uDoorX'), DOOR_X.slice(0, ROOM_COUNT))
-    gl.uniform1fv(this.u('uAngle'), v.angle)
-    gl.uniform1fv(this.u('uGlow'), v.glow)
+    // The shader has room for every door there could be, so the rest are filled in and never looked at.
+    const all = <T>(list: T[], empty: T) => [...list, ...Array<T>(MAX_ROOMS).fill(empty)].slice(0, MAX_ROOMS)
+    const dark: Light = { top: [0, 0, 0], low: [0, 0, 0] }
+    gl.uniform1i(this.u('uCount'), v.doors.length)
+    gl.uniform1fv(this.u('uDoorX'), all(v.doors, 0))
+    gl.uniform1fv(this.u('uAngle'), all(v.angle, 0))
+    gl.uniform1fv(this.u('uGlow'), all(v.glow, 0))
     gl.uniform3fv(
       this.u('uTop'),
-      v.lights.flatMap((l) => l.top),
+      all(v.lights, dark).flatMap((l) => l.top),
     )
     gl.uniform3fv(
       this.u('uLow'),
-      v.lights.flatMap((l) => l.low),
+      all(v.lights, dark).flatMap((l) => l.low),
     )
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }

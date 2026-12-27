@@ -1,17 +1,17 @@
 import { animate, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Settings as Gear } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Api } from './lib/api'
 import { LIGHTS, type Room, type State } from './lib/types'
-import { doorBox, DOOR_X, Hall, HOME, light, type Light, type Vec3, type View } from './scene/hall'
+import { doorBox, doorsFor, EYE, Hall, homeFor, light, type Light, type Vec3, type View } from './scene/hall'
 import { AppIcon, Button, cx, Key } from './ui/kit'
 import { HallPanel, RoomPanel } from './ui/panels'
 
 const OPEN = 1.3,
-  AJAR = 0.34,
-  EYE = HOME[1]
+  AJAR = 0.34
 const SETTLE = [0.22, 1, 0.36, 1] as const
-const inside = (i: number): Vec3 => [DOOR_X[i], EYE, -0.3]
+const inside = (doors: number[], i: number): Vec3 => [doors[i], EYE, -0.3]
+const beside = (i: number) => (i === 0 ? 1 : i - 1)
 const lightOf = (r: Room): Light => {
   const l = LIGHTS[r.light]
   return { top: light(l.top, l.power[0]), low: light(l.low, l.power[1]) }
@@ -32,23 +32,27 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     shell = useRef<HTMLDivElement>(null),
     still = useReducedMotion(),
     dark = useDark()
-  const here = state.rooms.findIndex((r) => r.id === state.current)
+  const here = state.rooms.findIndex((r) => r.id === state.current),
+    size = useSize(),
+    doors = useMemo(() => doorsFor(state.rooms.length), [state.rooms.length]),
+    home = useMemo(() => homeFor(doors, size.width, size.height), [doors, size])
   const [phase, setPhase] = useState<Phase>('away'),
-    [chosen, setChosen] = useState(1 - here),
+    [chosen, setChosen] = useState(beside(here)),
     [peek, setPeek] = useState<number | null>(null),
     [panel, setPanel] = useState<'room' | 'hall' | null>(null),
     [problem, setProblem] = useState(''),
+    [carry, setCarry] = useState<string[]>([]),
     [note, setNote] = useState(state.rooms[here].note)
   const [view, setView] = useState<View>(() => ({
-    cam: inside(here),
+    cam: inside(doors, here),
     day: dark ? 0 : 1,
     angle: state.rooms.map((_, i) => (i === here ? OPEN : 0)),
     glow: state.rooms.map(() => 1),
     lights: state.rooms.map(lightOf),
+    doors,
   }))
-  const size = useSize()
-  const live = useRef({ view, state, phase, note })
-  live.current = { ...live.current, state, phase, note }
+  const live = useRef({ view, state, phase, note, carry, home, panel })
+  live.current = { ...live.current, state, phase, note, carry, home, panel }
 
   const change = useCallback((next: Partial<View>) => {
     live.current.view = { ...live.current.view, ...next }
@@ -71,7 +75,16 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     if (phase === 'away') hall.current?.rest()
   }, [phase])
   useEffect(() => change({ day: dark ? 0 : 1 }), [dark, change])
-  useEffect(() => change({ lights: state.rooms.map(lightOf) }), [state.rooms, change])
+  useLayoutEffect(() => {
+    // A new door starts shut, and the others keep the angle they have.
+    const { angle } = live.current.view
+    change({
+      lights: state.rooms.map(lightOf),
+      doors,
+      angle: state.rooms.map((_, i) => angle[i] ?? 0),
+      glow: state.rooms.map(() => 1),
+    })
+  }, [state.rooms, doors, change])
 
   /** Moves the camera and the doors together. */
   const move = useCallback(
@@ -97,11 +110,11 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
   )
 
   // Doors follow attention: the one you are in stands open, and the one you look at comes ajar.
-  const doors = useRef<ReturnType<typeof animate>>(undefined)
+  const swinging = useRef<ReturnType<typeof animate>>(undefined)
   useEffect(() => {
     if (phase !== 'hall') return
-    doors.current?.stop()
-    doors.current = move(
+    swinging.current?.stop()
+    swinging.current = move(
       {
         angle: state.rooms.map((_, i) =>
           i === here ? OPEN : i === (peek ?? -1) || (panel === 'room' && i === chosen) ? AJAR : 0,
@@ -113,15 +126,20 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
   useEffect(() => {
     if (phase !== 'hall') return
     const run = move(
-      { cam: panel ? [panel === 'room' ? 1.35 + DOOR_X[chosen] * 0.35 : 1.25, EYE, HOME[2]] : HOME },
+      {
+        cam: panel
+          ? [panel === 'room' ? doors[chosen] * 0.75 + home[2] * 0.12 : home[2] * 0.2, EYE, home[2]]
+          : home,
+      },
       0.5,
     )
     return () => run.stop()
-  }, [phase, panel, chosen, move])
+  }, [phase, panel, chosen, move, doors, home])
 
   const leave = useCallback(
     async (to: string) => {
-      const { state: s, note: written } = live.current,
+      const { state: s, note: written, carry: along } = live.current,
+        doors = doorsFor(s.rooms.length),
         from = s.rooms.findIndex((r) => r.id === s.current),
         i = s.rooms.findIndex((r) => r.id === to)
       if (i < 0) return
@@ -129,16 +147,16 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       setPanel(null)
       setPeek(null)
       setProblem('')
-      doors.current?.stop()
+      swinging.current?.stop()
       const angle = s.rooms.map((_, k) => (k === i ? 1.5 : k === from ? live.current.view.angle[k] : 0))
       // The hallway already covers the screen, so the rooms can change over during the walk.
-      const swap = i === from ? null : api.enter(to, written)
+      const swap = i === from ? null : api.enter(to, written, along)
       const [result] = await Promise.allSettled([
         swap,
-        s.settings.walk ? move({ cam: inside(i), angle }, 0.72, [0.6, 0, 0.35, 1]) : null,
+        s.settings.walk ? move({ cam: inside(doors, i), angle }, 0.72, [0.6, 0, 0.35, 1]) : null,
       ])
       if (result.status === 'rejected') {
-        change({ cam: HOME })
+        change({ cam: live.current.home })
         setPhase('hall')
         setProblem(result.reason instanceof Error ? result.reason.message : String(result.reason))
         return
@@ -149,8 +167,8 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
         setNote(result.value.state.rooms[i].note)
         if (result.value.stuck.length) {
           // Stay a moment: a window that didn't move should never be a surprise.
-          change({ cam: HOME, angle: s.rooms.map((_, k) => (k === i ? OPEN : 0)) })
-          setChosen(1 - i)
+          change({ cam: live.current.home, angle: s.rooms.map((_, k) => (k === i ? OPEN : 0)) })
+          setChosen(beside(i))
           setPhase('hall')
           setProblem(
             `${new Intl.ListFormat('en').format(result.value.stuck)} stayed on screen. Windows doesn’t let Rooms move apps that run as administrator.`,
@@ -176,23 +194,32 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       setState(s)
       live.current.state = s
       setNote(s.rooms[i].note)
-      setChosen(1 - i)
+      setChosen(beside(i))
       setProblem('')
       setPhase('walking')
-      change({ cam: inside(i), angle: s.rooms.map((_, k) => (k === i ? OPEN : 0)) })
+      const stand = doorsFor(s.rooms.length)
+      setCarry([])
+      live.current.carry = []
+      change({
+        cam: inside(stand, i),
+        doors: stand,
+        lights: s.rooms.map(lightOf),
+        glow: s.rooms.map(() => 1),
+        angle: s.rooms.map((_, k) => (k === i ? OPEN : 0)),
+      })
       live.current.note = s.rooms[i].note
       hall.current?.resize()
       await fade(1, still ? 0.1 : 0.16)
       if (to && to !== s.current) {
-        if (s.settings.walk) await move({ cam: [DOOR_X[i] * 0.55, EYE, 4.2] }, 0.42, [0.3, 0, 0.4, 1])
+        if (s.settings.walk) await move({ cam: [stand[i] * 0.55, EYE, 4.2] }, 0.42, [0.3, 0, 0.4, 1])
         return leave(to)
       }
       if (to) return leave(s.current)
-      if (s.settings.walk) await move({ cam: HOME }, 0.8)
-      else change({ cam: HOME })
+      if (s.settings.walk) await move({ cam: live.current.home }, 0.8)
+      else change({ cam: live.current.home })
       setPhase('hall')
       shell.current
-        ?.querySelector<HTMLElement>(`[data-door="${1 - i}"]`)
+        ?.querySelector<HTMLElement>(`[data-door="${beside(i)}"]`)
         ?.focus({ focusVisible: false } as FocusOptions)
     })
     if (!('__TAURI_INTERNALS__' in window)) (window as unknown as { call(to: null): void }).call(null)
@@ -202,6 +229,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      const { phase, panel, state } = live.current
       if (phase !== 'hall' || panel) return
       const typing = (e.target as HTMLElement).tagName === 'TEXTAREA'
       if (e.key === 'Escape') {
@@ -210,13 +238,15 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       } else if (typing) return
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
-        const i = e.key === 'ArrowLeft' ? 0 : 1
-        shell.current?.querySelector<HTMLElement>(`[data-door="${i}"]`)?.focus()
-      } else if (/^[12]$/.test(e.key)) void leave(state.rooms[+e.key - 1].id)
+        const at = document.activeElement?.getAttribute('data-door'),
+          from = at ? +at : state.rooms.findIndex((r) => r.id === state.current),
+          to = Math.min(state.rooms.length - 1, Math.max(0, from + (e.key === 'ArrowLeft' ? -1 : 1)))
+        shell.current?.querySelector<HTMLElement>(`[data-door="${to}"]`)?.focus()
+      } else if (/^[1-4]$/.test(e.key) && state.rooms[+e.key - 1]) void leave(state.rooms[+e.key - 1].id)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [phase, panel, leave, state])
+  }, [leave])
 
   /** Shows a change at once and builds it on the newest state, so two quick ones can't undo each other. */
   const saves = useRef(0)
@@ -236,7 +266,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     if (room.wall === 'light' && (change.wall || change.light))
       void paint(lightOf(room)).then((png) => api.saveWall(id, png))
   }
-  const target = state.rooms[chosen],
+  const target = state.rooms[chosen] ?? state.rooms[beside(here)],
     ready = phase === 'hall'
 
   return (
@@ -266,10 +296,27 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
             }}
             onEnter={() => leave(r.id)}
             onReopen={() => void api.reopen().then(setState)}
+            carry={carry}
+            onCarry={(ids) =>
+              setCarry((c) =>
+                ids.every((x) => c.includes(x))
+                  ? c.filter((x) => !ids.includes(x))
+                  : [...new Set([...c, ...ids])],
+              )
+            }
           />
         ))}
         <NotePaper
-          {...{ view, size, index: here, room: state.rooms[here], note, setNote }}
+          {...{
+            view,
+            size,
+            home,
+            index: here,
+            last: here === state.rooms.length - 1,
+            room: state.rooms[here],
+            note,
+            setNote,
+          }}
           onDone={() => note !== state.rooms[here].note && save(state.current, { note })}
         />
         {!panel && (
@@ -305,6 +352,15 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
         outputs={state.outputs}
         api={api}
         onSave={(change) => save(target.id, change)}
+        onRemove={
+          state.rooms.length > 2 && target.id !== state.current
+            ? () => {
+                setPanel(null)
+                setChosen(beside(here))
+                void api.removeRoom(target.id).then(setState)
+              }
+            : null
+        }
         onClose={() => setPanel(null)}
       />
       <HallPanel
@@ -312,6 +368,13 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
         state={state}
         api={api}
         onSave={(settings) => keep({ ...live.current.state, settings }, () => api.saveSettings(settings))}
+        onAdd={(name, l) => {
+          setPanel(null)
+          void api.addRoom(name, l).then((s) => {
+            setState(s)
+            setChosen(s.rooms.length - 1)
+          })
+        }}
         onBringBack={() => void api.bringBack().then(setState)}
         onClose={() => setPanel(null)}
       />
@@ -329,6 +392,8 @@ function Doorway({
   onLook,
   onEnter,
   onReopen,
+  carry,
+  onCarry,
 }: {
   room: Room
   index: number
@@ -338,18 +403,23 @@ function Doorway({
   onLook(on: boolean): void
   onEnter(): void
   onReopen(): void
+  carry: string[]
+  onCarry(ids: string[]): void
 }) {
   const box = doorBox(index, view, size.width, size.height),
     windows = room.panes.length,
+    along = here ? room.panes.filter((p) => carry.includes(p.id)).length : 0,
     back = room.before.length,
     status = here
-      ? 'You’re here'
+      ? along
+        ? `${plural(along, 'window')} coming with you`
+        : 'You’re here'
       : windows
         ? `${plural(windows, 'window')} waiting`
         : back
           ? `${plural(back, 'app')} will reopen`
           : 'Empty'
-  const apps = [...new Map(room.panes.map((p) => [p.app, p])).values()]
+  const apps = [...Map.groupBy(room.panes, (p) => p.app).values()]
   return (
     <section aria-label={room.name}>
       <div
@@ -373,23 +443,49 @@ function Doorway({
       />
       {!here && room.note && (
         <div
-          className="pointer-events-none absolute -translate-x-1/2 rotate-[-1.2deg] bg-paper p-4 text-on-paper shadow-(--paper-shadow)"
+          className={cx(
+            'pointer-events-none absolute -translate-x-1/2 rotate-[-1.2deg] bg-paper text-on-paper shadow-(--paper-shadow)',
+            box.width < 150 ? 'p-2.5 text-small' : 'p-4 text-[1.0625rem]',
+          )}
           style={{ left: box.left + box.width / 2, top: box.top + box.scale * 0.62, width: box.scale * 0.78 }}
         >
-          <p className="line-clamp-6 font-hand text-[1.0625rem] leading-snug break-words">{room.note}</p>
+          <p className="line-clamp-6 font-hand leading-snug break-words">{room.note}</p>
         </div>
       )}
       <ul
         aria-label={`Apps in ${room.name}`}
-        className="absolute flex -translate-x-1/2 items-center gap-3 text-ink"
-        style={{ left: box.left + box.width / 2, top: box.top + box.height + box.scale * 0.17 }}
+        className="absolute flex -translate-x-1/2 items-center gap-1 text-ink"
+        style={{ left: box.left + box.width / 2, top: box.top + box.height + box.scale * 0.1 }}
       >
-        {apps.slice(0, 6).map((p) => (
-          <li key={p.id} title={p.title} className="grid place-items-center">
-            <AppIcon icon={p.icon} />
-            <span className="sr-only">{p.app}</span>
-          </li>
-        ))}
+        {apps.slice(0, 6).map((list) => {
+          const [p] = list,
+            ids = list.map((x) => x.id),
+            on = ids.every((x) => carry.includes(x))
+          return (
+            <li key={p.app}>
+              {here ? (
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`Take ${p.app} with you`}
+                  title={`Take ${p.app} with you`}
+                  onClick={() => onCarry(ids)}
+                  className={cx(
+                    'grid size-9 place-items-center rounded-control transition-[translate,background-color,box-shadow] duration-200 ease-settle',
+                    on ? '-translate-y-1.5 bg-solid/15 shadow-[0_0_0_1.5px_var(--ink)]' : 'hover:bg-solid/10',
+                  )}
+                >
+                  <AppIcon icon={p.icon} />
+                </button>
+              ) : (
+                <span title={p.title} className="grid size-9 place-items-center">
+                  <AppIcon icon={p.icon} />
+                  <span className="sr-only">{p.app}</span>
+                </span>
+              )}
+            </li>
+          )
+        })}
         {apps.length > 6 && <li className="text-small tabular-nums">+{apps.length - 6}</li>}
         {here && !!back && (
           <li>
@@ -405,7 +501,9 @@ function Doorway({
 function NotePaper({
   view,
   size,
+  home,
   index,
+  last,
   room,
   note,
   setNote,
@@ -413,7 +511,9 @@ function NotePaper({
 }: {
   view: View
   size: Size
+  home: Vec3
   index: number
+  last: boolean
   room: Room
   note: string
   setNote(s: string): void
@@ -421,7 +521,10 @@ function NotePaper({
 }) {
   // It hangs on the wall between the door and the edge of the screen, however narrow that is.
   const box = doorBox(index, view, size.width, size.height),
-    wall = doorBox(0, { cam: HOME }, size.width, size.height).left,
+    boxAt = (i: number) => doorBox(i, { cam: home, doors: view.doors }, size.width, size.height),
+    // The outer wall for the first and last door, or the gap to the next door for one in the middle.
+    wall =
+      index === 0 || last ? boxAt(0).left : boxAt(index + 1).left - boxAt(index).left - boxAt(index).width,
     width = Math.min(Math.max(168, box.scale * 0.78), wall - 32),
     gap = Math.min(box.scale * 0.18, (wall - width) / 2) + width / 2,
     at = { x: index === 0 ? box.left - gap : box.left + box.width + gap, y: box.top + box.scale * 0.62 }
@@ -484,7 +587,7 @@ async function paint(l: Light): Promise<Uint8Array> {
   c.width = Math.round(screen.width * devicePixelRatio)
   c.height = Math.round(screen.height * devicePixelRatio)
   const h = new Hall(c)
-  h.view = { cam: inside(0), day: 0, angle: [OPEN, 0], glow: [1, 1], lights: [l, l] }
+  h.view = { cam: inside([0], 0), day: 0, angle: [OPEN], glow: [1], lights: [l], doors: [0] }
   h.draw()
   const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'))
   h.dispose()

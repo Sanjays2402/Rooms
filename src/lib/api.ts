@@ -1,10 +1,13 @@
-import type { Arrival, LaunchApp, Room, Settings, State } from './types'
+import type { Arrival, LaunchApp, LightName, Room, Settings, State } from './types'
 
 /** Everything the hallway asks of the computer. The browser preview answers with a made-up desk. */
 export interface Api {
   state(): Promise<State>
-  /** Puts away one room's windows and brings back the other's. */
-  enter(id: string, note: string | null): Promise<Arrival>
+  /** Puts away one room's windows and brings back the other's. Windows in `carry` come along. */
+  enter(id: string, note: string | null, carry: string[]): Promise<Arrival>
+  addRoom(name: string, light: LightName): Promise<State>
+  /** Its windows come to the room you are in. */
+  removeRoom(id: string): Promise<State>
   saveRoom(
     room: Pick<Room, 'id' | 'name' | 'light' | 'wall' | 'picture' | 'volume' | 'output' | 'opens' | 'note'>,
   ): Promise<State>
@@ -32,7 +35,9 @@ async function desktop(): Promise<Api> {
   ])
   return {
     state: () => invoke('state'),
-    enter: (id, note) => invoke('enter', { id, note }),
+    enter: (id, note, carry) => invoke('enter', { id, note, carry }),
+    addRoom: (name, light) => invoke('add_room', { name, light }),
+    removeRoom: (id) => invoke('remove_room', { id }),
     saveRoom: (room) => invoke('save_room', { room }),
     saveSettings: (settings) => invoke('save_settings', { settings }),
     reopen: () => invoke('reopen'),

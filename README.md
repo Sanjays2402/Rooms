@@ -4,7 +4,7 @@
 
 ### Leave a room and come back to it exactly as it was.
 
-Two rooms for one Windows PC. Walk out of **Work**, into **Game**, and back again.<br>
+Separate rooms on one Windows PC. Walk out of **Work**, into **Game**, and back again.<br>
 Every window is right where you left it.
 
 **[Download](https://github.com/Sanjays2402/Rooms/releases)** &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [What's new](CHANGELOG.md)
@@ -29,6 +29,14 @@ Rooms gives each part of your day a place of its own. When you leave **Work**, e
 
 **3. Walk through the other door.** The windows you were using are put away, and the other room's windows are back in their places. Apps in the room you left go quiet.
 
+**Need something with you?** Click an app under your door before you go, and its window comes along.
+
+## Add more rooms
+
+Start with Work and Game. Add up to two more, such as Movie or Study.
+
+![Four rooms, with a mail window about to come along](docs/four-rooms.jpg)
+
 ## Make each room yours
 
 Give a room its own light, wallpaper, volume, speakers or headset, and the apps that open when you walk in.
@@ -44,13 +52,13 @@ By day, the hallway is bright. It follows the light or dark setting in Windows.
 | | |
 |---|---|
 | **Ctrl + Alt + R** | Step into the hallway |
-| **Ctrl + Alt + 1** | Go straight to Work |
-| **Ctrl + Alt + 2** | Go straight to Game |
+| **Ctrl + Alt + 1** to **4** | Go straight to that room |
 | **Esc** | Go back to where you were |
 
 ## Good to know
 
 - **Nothing is ever closed.** Rooms only hides windows. If it stops unexpectedly, it's built to bring them all back.
+- **It sleeps while you play or work.** The hallway only wakes when you ask for it.
 - **Everything stays on your computer.** There's no account, and nothing is sent anywhere.
 - **Music or chat can stay with you.** Choose apps that are in every room.
 - **Some windows can't be put away,** such as apps running as administrator. Rooms tells you which ones stayed.

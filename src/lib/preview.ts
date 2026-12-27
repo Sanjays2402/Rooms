@@ -1,5 +1,5 @@
 import type { Api } from './api'
-import type { Pane, State } from './types'
+import type { LightName, Pane, Room, State } from './types'
 
 // Plain drawings, not real logos: a letter, a globe, a table, an envelope, a controller and a speech bubble.
 const DRAWN: Record<string, [color: string, path: string]> = {
@@ -20,6 +20,19 @@ const draw = (app: string) => {
   )}`
 }
 const pane = (id: string, app: string, title: string): Pane => ({ id, app, title, icon: draw(app) })
+const blank = (id: string, name: string, light: LightName): Room => ({
+  id,
+  name,
+  light,
+  wall: 'keep',
+  picture: null,
+  volume: null,
+  output: null,
+  opens: [],
+  note: '',
+  before: [],
+  panes: [],
+})
 /** A made-up desk, so the hallway can be designed and tested without touching anybody's windows. */
 export function preview(): Api {
   const q = new URLSearchParams(location.search)
@@ -67,17 +80,35 @@ export function preview(): Api {
       },
     ],
   }
+  const more = [blank('movie', 'Movie', 'rose'), blank('study', 'Study', 'moss')]
+  state.rooms.push(...more.slice(0, +(q.get('more') ?? 0)))
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
   const edit = async (next: Partial<State>) => (state = { ...state, ...next })
   return {
     state: async () => state,
-    async enter(id, note) {
+    async enter(id, note, carry) {
       await wait(60)
       if (q.has('fail')) throw new Error('Windows didn’t answer. Nothing was moved.')
+      const coming = state.rooms
+        .find((r) => r.id === state.current)!
+        .panes.filter((p) => carry.includes(p.id))
       const rooms = state.rooms.map((r) =>
-        r.id === state.current && note !== null ? { ...r, note } : r.id === id ? { ...r } : r,
+        r.id === state.current
+          ? { ...r, note: note ?? r.note, panes: r.panes.filter((p) => !carry.includes(p.id)) }
+          : r.id === id
+            ? { ...r, panes: [...coming, ...r.panes] }
+            : r,
       )
       return { state: await edit({ current: id, rooms }), stuck: q.has('stuck') ? ['Task Manager'] : [] }
+    },
+    addRoom: (name, light) =>
+      edit({ rooms: [...state.rooms, blank(`room-${state.rooms.length + 1}`, name, light)] }),
+    removeRoom(id) {
+      const gone = state.rooms.find((r) => r.id === id)!
+      const rooms = state.rooms.filter((r) => r !== gone)
+      return edit({
+        rooms: rooms.map((r) => (r.id === state.current ? { ...r, panes: [...r.panes, ...gone.panes] } : r)),
+      })
     },
     saveRoom: (room) => edit({ rooms: state.rooms.map((r) => (r.id === room.id ? { ...r, ...room } : r)) }),
     saveSettings: (settings) => edit({ settings }),

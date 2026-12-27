@@ -4,10 +4,12 @@
 
 The first version.
 
-- Two rooms, Work and Game, with a hallway between them
+- Two rooms, Work and Game, with a hallway between them, and space for two more
+- Take a window with you to the next room
 - Each room keeps its windows, and has its own light, wallpaper, volume, sound device and apps
 - Notes that wait on the door until you come back
 - Rooms you leave go quiet
 - Keys for the hallway and for each room
 - Follows light and dark mode, and softens its detail on slower computers
+- Sleeps while you are in a room
 - Brings every window back if it stops unexpectedly

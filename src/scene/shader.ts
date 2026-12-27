@@ -3,7 +3,7 @@
  * what it can see of each bright doorway past the door leaf, so shadows sweep and soften by themselves as doors move.
  * Units are metres. The wall is at z = 0, the floor at y = 0, and rooms are behind the wall.
  */
-export const ROOM_COUNT = 2
+export const MAX_ROOMS = 4
 export const DOOR = { width: 1.12, height: 2.34, wall: 0.24 }
 
 export const VERTEX = `#version 300 es
@@ -14,7 +14,7 @@ void main() {
 
 export const FRAGMENT = `#version 300 es
 precision highp float;
-#define N ${ROOM_COUNT}
+#define N ${MAX_ROOMS}
 #define SLICES 18
 uniform vec2 uRes;
 uniform vec3 uCam;
@@ -26,6 +26,7 @@ uniform float uGlow[N];
 uniform vec3 uTop[N];
 uniform vec3 uLow[N];
 uniform int uSamples;
+uniform int uCount;
 out vec4 color;
 
 const float W = ${DOOR.width.toFixed(3)};
@@ -109,7 +110,7 @@ vec3 trace(vec2 px, float jitter) {
   // Already through a doorway: nothing left but light.
   if (o.z <= LEAF) {
     int i = 0;
-    for (int k = 1; k < N; k++) if (abs(o.x - uDoorX[k]) < abs(o.x - uDoorX[i])) i = k;
+    for (int k = 1; k < uCount; k++) if (abs(o.x - uDoorX[k]) < abs(o.x - uDoorX[i])) i = k;
     return room(i, o, d);
   }
 
@@ -119,14 +120,14 @@ vec3 trace(vec2 px, float jitter) {
     float grain = 0.93 + 0.07 * noise(p.xz * 3.1) + 0.035 * noise(p.xz * 23.0);
     vec3 albedo = mix(vec3(0.40, 0.405, 0.42), vec3(0.60, 0.585, 0.56), uDay) * grain;
     vec3 sum = ambient(vec3(0, 1, 0)) * (0.55 + 0.45 * smoothstep(0.0, 1.6, p.z));
-    for (int i = 0; i < N; i++) sum += fromDoor(i, p, jitter);
+    for (int i = 0; i < uCount; i++) sum += fromDoor(i, p, jitter);
     vec3 c = albedo * sum;
     // Honed stone: a doorway stands in it as a long, soft reflection.
     vec3 r = vec3(d.x, -d.y, d.z);
     float t = -p.z / r.z;
     vec3 q = p + r * t;
     float blur = 0.02 + 0.20 * min(p.z, 2.5), shine = 0.055 + 0.62 * pow(1.0 - max(r.y, 0.0), 6.0);
-    for (int i = 0; i < N; i++) {
+    for (int i = 0; i < uCount; i++) {
       float seen = 0.0;
       for (int j = 0; j < 9; j++) {
         float x = q.x + blur * 2.2 * ((float(j) + jitter) / 9.0 - 0.5);
@@ -143,7 +144,7 @@ vec3 trace(vec2 px, float jitter) {
   }
 
   vec3 w = o + d * max(tw, 0.0);
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < uCount; i++) {
     float dx = w.x - uDoorX[i];
     if (abs(dx) > W * 0.5 || w.y > H) continue;
     // Into the opening. The nearest of: the leaf, the cut edge of the wall, or the room.
@@ -167,7 +168,7 @@ vec3 trace(vec2 px, float jitter) {
       float free = m.y, dim = mix(0.92, 1.13, uDay);
       vec3 c = vec3(0.80, 0.79, 0.77) * ambient(vec3(0, 0, 1)) * dim * mix(1.0, mix(0.55, 0.62, uDay), ajar);
       // The other doorways light it, and its own light wraps the free edge and the crack at the foot.
-      for (int k = 0; k < N; k++) if (k != i) c += mix(uLow[k], uTop[k], 0.5) * uGlow[k] * 0.018 * smoothstep(0.1, 1.2, uAngle[k]);
+      for (int k = 0; k < uCount; k++) if (k != i) c += mix(uLow[k], uTop[k], 0.5) * uGlow[k] * 0.018 * smoothstep(0.1, 1.2, uAngle[k]);
       c += mid * ajar * 0.55 * exp(-(1.0 - free) * W * 60.0);
       c += mid * ajar * 0.035 * exp(-(1.0 - free) * 3.0);
       c += uLow[i] * uGlow[i] * 0.10 * exp(-p.y * 26.0);
@@ -179,7 +180,7 @@ vec3 trace(vec2 px, float jitter) {
   // The wall. Colour climbs it from the light on the floor.
   vec3 c = ambient(vec3(0, 0, 1));
   c *= mix(mix(0.72, 1.18, smoothstep(0.0, 3.6, w.y)), mix(0.80, 1.22, smoothstep(0.0, 3.9, w.y + (w.x + 2.0) * -0.16)), uDay);
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < uCount; i++) {
     vec2 e = max(abs(vec2(w.x - uDoorX[i], w.y - H * 0.5)) - vec2(W, H) * 0.5, 0.0);
     float open = smoothstep(0.0, 1.35, uAngle[i]);
     vec3 mid = mix(uLow[i], uTop[i], 0.4) * uGlow[i];

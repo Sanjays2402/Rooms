@@ -4,6 +4,7 @@ import { Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Api } from '../lib/api'
 import { LIGHTS, type LaunchApp, type LightName, type Room, type Settings, type State } from '../lib/types'
+import { MAX_ROOMS } from '../scene/shader'
 import { AppIcon, Button, Choice, Group, Key, Panel, Pick, Range, Toggle } from './kit'
 
 function Apps({
@@ -58,12 +59,14 @@ export function RoomPanel({
   outputs,
   api,
   onSave,
+  onRemove,
   onClose,
 }: {
   room: Room | null
   outputs: State['outputs']
   api: Api
   onSave(change: Partial<Room>): void
+  onRemove: (() => void) | null
   onClose(): void
 }) {
   return (
@@ -73,7 +76,7 @@ export function RoomPanel({
       note="What this room does when you walk in."
       onClose={onClose}
     >
-      {room && <RoomForm key={room.id} {...{ room, outputs, api, onSave }} />}
+      {room && <RoomForm key={room.id} {...{ room, outputs, api, onSave, onRemove }} />}
     </Panel>
   )
 }
@@ -82,14 +85,17 @@ function RoomForm({
   outputs,
   api,
   onSave,
+  onRemove,
 }: {
   room: Room
   outputs: State['outputs']
   api: Api
   onSave(change: Partial<Room>): void
+  onRemove: (() => void) | null
 }) {
   const [volume, setVolume] = useState(room.volume ?? 50),
-    [name, setName] = useState(room.name)
+    [name, setName] = useState(room.name),
+    [sure, setSure] = useState(false)
   const save = onSave
   return (
     <>
@@ -173,15 +179,36 @@ function RoomForm({
       <Group title="Opens with the Room" note="Started when you walk in, if they aren’t already here.">
         <Apps apps={room.opens} empty="Nothing yet." api={api} onChange={(opens) => save({ opens })} />
       </Group>
+      {onRemove && (
+        <Group
+          title="Remove This Room"
+          note={
+            room.panes.length
+              ? 'Its windows come to the room you’re in. Nothing is closed.'
+              : 'Its light, note and settings are forgotten.'
+          }
+        >
+          <Button onClick={() => (sure ? onRemove() : setSure(true))}>
+            {sure ? `Remove ${room.name}` : 'Remove…'}
+          </Button>
+        </Group>
+      )}
     </>
   )
 }
 
+const IDEAS: [name: string, light: LightName][] = [
+  ['Movie', 'rose'],
+  ['Study', 'moss'],
+  ['Create', 'reef'],
+  ['Quiet', 'moon'],
+]
 export function HallPanel({
   open,
   state,
   api,
   onSave,
+  onAdd,
   onBringBack,
   onClose,
 }: {
@@ -189,6 +216,7 @@ export function HallPanel({
   state: State
   api: Api
   onSave(s: Settings): void
+  onAdd(name: string, light: LightName): void
   onBringBack(): void
   onClose(): void
 }) {
@@ -202,6 +230,29 @@ export function HallPanel({
   ]
   return (
     <Panel open={open} title="The Hallway" note="How moving between rooms works." onClose={onClose}>
+      <Group
+        title="Rooms"
+        note={
+          state.rooms.length < MAX_ROOMS
+            ? 'Add a door. You can change its name and light later.'
+            : 'The hallway is full. Remove a room to make space for another.'
+        }
+      >
+        {state.rooms.length < MAX_ROOMS && (
+          <div className="flex flex-wrap gap-2">
+            {IDEAS.filter(([n]) => !state.rooms.some((x) => x.name === n)).map(([n, l]) => (
+              <Button key={n} onClick={() => onAdd(n, l)}>
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-2.5 rounded-[0.0625rem]"
+                  style={{ background: `linear-gradient(${LIGHTS[l].top}, ${LIGHTS[l].low})` }}
+                />
+                {n}
+              </Button>
+            ))}
+          </div>
+        )}
+      </Group>
       <Group title="Keys">
         <dl>
           {keys.map(([k, what]) => (

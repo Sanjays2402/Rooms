@@ -172,6 +172,10 @@ pub fn open_windows(room: &str, everywhere: &[LaunchApp]) -> Vec<Hidden> {
         .collect()
 }
 
+/// The window a dialog belongs to, or the window itself.
+pub fn root(w: &Hidden) -> isize {
+    unsafe { GetAncestor(handle(w.hwnd), GA_ROOTOWNER) }.0 as isize
+}
 pub fn alive(w: &Hidden) -> bool {
     let same = unsafe { IsWindow(Some(handle(w.hwnd))).as_bool() && pid_of(handle(w.hwnd)) == w.pid };
     same && process(w.pid).is_some_and(|(_, started)| started == w.started)

@@ -77,8 +77,8 @@ impl Core {
         State { current: b.current.clone(), rooms, outputs: sound::outputs().into_iter().map(|(id, name)| Output { id, name }).collect(), settings: b.settings.clone(), taken }
     }
 
-    /// Returns the windows that wouldn't be put away.
-    pub fn enter(&self, id: &str, note: Option<String>) -> Result<Vec<String>, String> {
+    /// Returns the windows that wouldn't be put away. The ones in `carry` come along, with their dialogs.
+    pub fn enter(&self, id: &str, note: Option<String>, carry: &[isize]) -> Result<Vec<String>, String> {
         sound::com();
         let mut b = self.book.lock().unwrap();
         if b.room(id).is_none() {
@@ -91,7 +91,8 @@ impl Core {
         if from == id {
             return self.save(&b).map(|_| vec![]);
         }
-        let leaving = desk::open_windows(&from, &b.settings.everywhere);
+        let mut leaving = desk::open_windows(&from, &b.settings.everywhere);
+        leaving.retain(|w| !carry.contains(&desk::root(w)));
         let undo = b.clone();
         b.hidden.retain(|h| !leaving.iter().any(|w| w.hwnd == h.hwnd));
         b.hidden.extend(leaving.iter().cloned());
@@ -168,6 +169,37 @@ impl Core {
         if !quiet.is_empty() || !b.hushed.is_empty() {
             b.hushed = sound::hush(&quiet, &b.hushed);
         }
+    }
+
+    pub fn room_at(&self, i: usize) -> Option<String> {
+        self.book.lock().unwrap().rooms.get(i).map(|r| r.id.clone())
+    }
+    pub fn add_room(&self, name: &str, light: &str) -> Result<(), String> {
+        let mut b = self.book.lock().unwrap();
+        if b.rooms.len() >= MAX_ROOMS {
+            return Err("The hallway is full.".into());
+        }
+        let id = (1..).map(|n| format!("room-{n}")).find(|id| b.room(id).is_none()).unwrap();
+        b.rooms.push(Room { id, name: name.trim().chars().take(24).collect(), light: light.into(), ..Room::default() });
+        self.save(&b)
+    }
+    /// Its windows come out first, and only then is the room forgotten.
+    pub fn remove_room(&self, id: &str) -> Result<(), String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        if b.current == id || b.rooms.len() <= 2 || b.room(id).is_none() {
+            return Err("That room can’t be removed.".into());
+        }
+        let coming: Vec<_> = b.hidden.iter().filter(|w| w.room == id).cloned().collect();
+        let late = desk::show(&coming);
+        if !late.is_empty() {
+            return Err("Some of its windows aren’t answering. Try again in a moment.".into());
+        }
+        b.hidden.retain(|w| w.room != id);
+        b.rooms.retain(|r| r.id != id);
+        let _ = std::fs::remove_file(self.light_wall(id));
+        self.quiet(&mut b);
+        self.save(&b)
     }
 
     pub fn save_room(&self, room: Room) -> Result<(), String> {

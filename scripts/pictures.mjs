@@ -39,6 +39,11 @@ await Promise.all([
     await p.locator('[data-door="1"]').hover()
     await shoot(p, 'day')
   }),
+  open('dark', `?more=2&note=${encodeURIComponent(note)}`).then(async (p) => {
+    await p.getByRole('button', { name: 'Take Mail with you' }).click()
+    await p.mouse.move(5, 5)
+    await shoot(p, 'four-rooms')
+  }),
   open('dark').then(async (p) => {
     await p.getByRole('button', { name: 'Arrange It' }).click()
     await p.clock.runFor(600)

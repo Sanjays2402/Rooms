@@ -77,14 +77,14 @@ fn a_room_comes_back_exactly_as_it_was() {
     assert_eq!(p.shown(), 5);
     assert_eq!(order.len(), 5, "{order:?}");
 
-    assert_eq!(core.enter("game", Some("back soon".into())).unwrap(), Vec::<String>::new());
+    assert_eq!(core.enter("game", Some("back soon".into()), &[]).unwrap(), Vec::<String>::new());
     assert_eq!(p.shown(), 0);
     let book = Book::open(&dir.path().join("rooms.json"));
     assert_eq!((book.current.as_str(), p.mine(book.hidden.clone()).len()), ("game", 5));
     assert_eq!(book.room("work").unwrap().note, "back soon");
 
     let away = Panes::open(&[], 5);
-    core.enter("work", None).unwrap();
+    core.enter("work", None, &[]).unwrap();
     assert_eq!(away.shown(), 0, "what was opened in Game stays in Game");
     assert_eq!(p.look(), before, "same place, size, minimised and maximised");
     let after: Vec<_> = p.mine(desk::open_windows("work", &[])).into_iter().map(|w| w.title).collect();
@@ -96,6 +96,41 @@ fn a_room_comes_back_exactly_as_it_was() {
 }
 
 #[test]
+fn a_window_and_its_dialog_can_come_along() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    core.enter("game", None, &[p.1[0]]).unwrap();
+    let shown: Vec<_> = p.look().iter().map(|l| l.0).collect();
+    assert_eq!(shown, [true, true, false, false, false], "the window, its dialog, and nothing else");
+    core.enter("work", None, &[]).unwrap();
+    let shown: Vec<_> = p.look().iter().map(|l| l.0).collect();
+    assert_eq!(shown, [false, false, true, true, true], "it lives in Game now");
+    core.close();
+    assert_eq!(p.shown(), 5);
+}
+
+#[test]
+fn a_removed_room_gives_its_windows_back() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    core.add_room("Movie", "rose").unwrap();
+    let movie = core.room_at(2).unwrap();
+    core.enter(&movie, None, &[]).unwrap();
+    assert_eq!(p.shown(), 0);
+    assert!(core.remove_room(&movie).is_err(), "not the room you are in");
+    core.remove_room("work").unwrap();
+    assert_eq!(p.shown(), 5);
+    assert!(core.remove_room("game").is_err(), "two rooms at least");
+    core.close();
+}
+
+#[test]
 fn ten_quick_trips_lose_nothing() {
     if !allowed() { return }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,8 +139,8 @@ fn ten_quick_trips_lose_nothing() {
     let core = Core::new(dir.path().into());
     let before = p.look();
     for _ in 0..10 {
-        core.enter("game", None).unwrap();
-        core.enter("work", None).unwrap();
+        core.enter("game", None, &[]).unwrap();
+        core.enter("work", None, &[]).unwrap();
     }
     assert_eq!(p.look(), before);
     core.close();
@@ -132,7 +167,7 @@ fn windows_come_back_on_the_next_start_if_even_the_guard_died() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let p = Panes::open(&[], 5);
     let dir = tempfile::tempdir().unwrap();
-    Core::new(dir.path().into()).enter("game", None).unwrap();
+    Core::new(dir.path().into()).enter("game", None, &[]).unwrap();
     assert_eq!(p.shown(), 0);
     Core::new(dir.path().into());
     assert_eq!(p.shown(), 5);
@@ -146,7 +181,7 @@ fn a_frozen_program_is_named_and_never_vanishes_later() {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(dir.path().into());
     let start = Instant::now();
-    let stuck = core.enter("game", None).unwrap();
+    let stuck = core.enter("game", None, &[]).unwrap();
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
     assert_eq!(stuck.len(), 1, "{stuck:?}");
     sleep(Duration::from_secs(5)); // it has woken up by now
@@ -162,7 +197,7 @@ fn a_shutdown_shows_everything_and_remembers_the_rooms() {
     {
         let p = Panes::open(&[], 5);
         let core = Core::new(dir.path().into());
-        core.enter("game", None).unwrap();
+        core.enter("game", None, &[]).unwrap();
         core.rest();
         assert_eq!(p.shown(), 5);
     }

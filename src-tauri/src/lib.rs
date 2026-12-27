@@ -62,8 +62,17 @@ async fn state(app: AppHandle) -> Reply<State> {
     work(&app, view).await
 }
 #[tauri::command]
-async fn enter(app: AppHandle, id: String, note: Option<String>) -> Reply<Arrival> {
-    work(&app, move |a| a.core.enter(&id, note).map(|stuck| Arrival { state: view(a), stuck })).await?
+async fn enter(app: AppHandle, id: String, note: Option<String>, carry: Vec<String>) -> Reply<Arrival> {
+    let carry: Vec<isize> = carry.iter().filter_map(|c| c.parse().ok()).collect();
+    work(&app, move |a| a.core.enter(&id, note, &carry).map(|stuck| Arrival { state: view(a), stuck })).await?
+}
+#[tauri::command]
+async fn add_room(app: AppHandle, name: String, light: String) -> Reply<State> {
+    work(&app, move |a| a.core.add_room(&name, &light).map(|_| view(a))).await?
+}
+#[tauri::command]
+async fn remove_room(app: AppHandle, id: String) -> Reply<State> {
+    work(&app, move |a| a.core.remove_room(&id).map(|_| view(a))).await?
 }
 #[tauri::command]
 async fn save_room(app: AppHandle, room: Room) -> Reply<State> {
@@ -210,18 +219,29 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn keys(app: &AppHandle) {
-    let ids = ["work", "game"];
-    let wanted = [("Ctrl+Alt+R", None), ("Ctrl+Alt+1", Some(ids[0])), ("Ctrl+Alt+2", Some(ids[1]))];
-    let taken = wanted.into_iter().filter(|(k, to)| {
-        let to = to.map(String::from);
-        let on = app.global_shortcut().on_shortcut(*k, move |app, _, e| {
-            if e.state == ShortcutState::Pressed {
-                call(app, to.clone());
+    let wanted = std::iter::once(("Ctrl+Alt+R".to_string(), None)).chain((0..model::MAX_ROOMS).map(|i| (format!("Ctrl+Alt+{}", i + 1), Some(i))));
+    let taken = wanted.filter(|(k, door)| {
+        let door = *door;
+        let on = app.global_shortcut().on_shortcut(k.as_str(), move |app, _, e| {
+            if e.state != ShortcutState::Pressed {
+                return;
+            }
+            match door {
+                None => call(app, None),
+                // The room behind a door is looked up when the key is pressed, because rooms come and go.
+                Some(i) => {
+                    let app = app.clone();
+                    thread::spawn(move || {
+                        if let Some(id) = app.state::<App>().core.room_at(i) {
+                            call(&app, Some(id));
+                        }
+                    });
+                }
             }
         });
         on.is_err()
     });
-    *app.state::<App>().taken.lock().unwrap() = taken.map(|(k, _)| k.to_string()).collect();
+    *app.state::<App>().taken.lock().unwrap() = taken.map(|(k, _)| k).collect();
 }
 
 static CORE: OnceLock<Arc<Core>> = OnceLock::new();
@@ -294,7 +314,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![state, enter, save_room, save_wall, save_settings, reopen, bring_back, gone, quit, ready])
+        .invoke_handler(tauri::generate_handler![state, enter, add_room, remove_room, save_room, save_wall, save_settings, reopen, bring_back, gone, quit, ready])
         .setup(|app| {
             let folder = folder();
             std::fs::create_dir_all(&folder)?;

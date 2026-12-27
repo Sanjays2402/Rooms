@@ -78,6 +78,7 @@ impl Default for Book {
     }
 }
 
+pub const MAX_ROOMS: usize = 4;
 impl Book {
     pub fn room(&self, id: &str) -> Option<&Room> {
         self.rooms.iter().find(|r| r.id == id)
@@ -90,7 +91,7 @@ impl Book {
     pub fn open(path: &Path) -> Book {
         let Ok(text) = fs::read_to_string(path) else { return Book::default() };
         match serde_json::from_str::<Book>(&text) {
-            Ok(b) if b.rooms.len() == 2 && b.room(&b.current).is_some() => b,
+            Ok(b) if (2..=MAX_ROOMS).contains(&b.rooms.len()) && b.room(&b.current).is_some() => b,
             _ => {
                 let _ = fs::rename(path, path.with_extension("damaged.json"));
                 Book::default()

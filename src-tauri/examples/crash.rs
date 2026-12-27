@@ -6,7 +6,7 @@ fn main() {
     }
     let core = Core::new(std::env::var_os("ROOMS_DATA").unwrap().into());
     rooms_lib::start_guard();
-    core.enter("game", None).unwrap();
+    core.enter("game", None, &[]).unwrap();
     println!("hidden");
     std::thread::sleep(std::time::Duration::from_secs(60));
 }

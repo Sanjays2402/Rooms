@@ -171,16 +171,24 @@ check('and gives everything back at the end', await settles(5))
 if (!existsSync(join(data, 'rooms.json'))) check('the book is still there', false)
 
 // Flags: a cold start can walk straight into a room, and a second copy can move the open one.
-const cli = spawn(`${release}/rooms.exe`, ['--room', 'game'], { env, stdio: 'inherit' })
+// (The section above leaves the book in Game with every window back on screen.)
+const cli = spawn(`${release}/rooms.exe`, ['--room', 'work'], { env, stdio: 'inherit' })
 await wait(12_000)
-check('--room game walks straight into Game', (await settles(0)) && book().current === 'game', book().current)
-execFileSync(`${release}/rooms.exe`, ['--room', 'work'], { env })
-check('--room work from another copy brings Work back', await settles(5))
-check('and the book says Work', await until(() => book().current === 'work'), book().current)
-execFileSync(`${release}/rooms.exe`, ['--room=game'], { env })
 check(
-  '--room=game works too',
+  '--room work walks straight into Work',
+  (await settles(0)) && (await until(() => book().current === 'work')),
+  book().current,
+)
+execFileSync(`${release}/rooms.exe`, ['--room', 'game'], { env })
+check(
+  '--room game from another copy walks to Game',
   (await settles(0)) && (await until(() => book().current === 'game')),
+  book().current,
+)
+execFileSync(`${release}/rooms.exe`, ['--room=work'], { env })
+check(
+  '--room=work works too',
+  (await settles(0)) && (await until(() => book().current === 'work')),
   book().current,
 )
 execFileSync(`${release}/rooms.exe`, ['--back'], { env })

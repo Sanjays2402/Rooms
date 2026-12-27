@@ -135,12 +135,15 @@ fn doze(w: &WebviewWindow, asleep: bool) {
     let _ = w.with_webview(move |v| unsafe {
         let c = v.controller();
         // Being visible again wakes a sleeping page by itself.
-        let _ = c.SetIsVisible(!asleep);
         let Ok(page) = c.CoreWebView2() else { return };
+        // WebView2 only suspends a page it can see is hidden, so hide the page itself first.
+        let _ = c.SetIsVisible(!asleep);
         if let Ok(p) = page.cast::<ICoreWebView2_19>() {
             let _ = p.SetMemoryUsageTargetLevel(if asleep { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
         }
         if asleep {
+            // The page has to hear that it is hidden before it will sleep, so the sleep waits a moment on this same thread.
+            std::thread::sleep(std::time::Duration::from_millis(600));
             if let Ok(p) = page.cast::<ICoreWebView2_3>() {
                 let _ = p.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
             }

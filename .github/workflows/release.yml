@@ -43,11 +43,16 @@ jobs:
         run: |
           $tag = "${{ inputs.tag || github.ref_name }}"
           $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          $portable = Get-ChildItem "src-tauri/target/release/Rooms.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "No installer was built." }
+          if (-not $portable) { throw "No portable exe was built." }
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($exe.Name)" | Set-Content "$($exe.FullName).sha256" -Encoding ascii
+          $phash = (Get-FileHash $portable.FullName -Algorithm SHA256).Hash.ToLower()
+          "$phash  $($portable.Name)" | Set-Content "$($portable.FullName).sha256" -Encoding ascii
           "TAG=$tag" >> $env:GITHUB_ENV
           "INSTALLER=$($exe.FullName)" >> $env:GITHUB_ENV
+          "PORTABLE=$($portable.FullName)" >> $env:GITHUB_ENV
 
           $notes = @'
           ## Rooms ${{ inputs.tag || github.ref_name }}
@@ -58,17 +63,18 @@ jobs:
 
           ### Install
 
-          Run the installer below. It installs Rooms for your user only, so it needs no administrator rights. Windows 10 or 11 is needed.
+          - **`Rooms_*_x64-setup.exe`** (recommended) — installs Rooms for your user only, no administrator rights.
+          - **`Rooms.exe`** (portable) — just run it. No install, no admin. Keep it in any folder.
 
-          This build is not signed yet, so Windows may ask you to confirm before it starts.
+          Windows 10 or 11 is needed. This build is not signed yet, so Windows may ask you to confirm before it starts.
 
           ### Verify the download
 
           ```powershell
-          Get-FileHash .\Rooms-*.exe -Algorithm SHA256
+          Get-FileHash .\Rooms*.exe -Algorithm SHA256
           ```
 
-          The hash should match the `.sha256` file beside the installer.
+          The hash should match the `.sha256` file beside each download.
 
           ### Good to know
 
@@ -86,7 +92,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:TAG $env:INSTALLER "$env:INSTALLER.sha256" `
+          gh release create $env:TAG $env:INSTALLER "$env:INSTALLER.sha256" $env:PORTABLE "$env:PORTABLE.sha256" `
             --draft `
             --title "Rooms $env:TAG" `
             --notes-file release-notes.md

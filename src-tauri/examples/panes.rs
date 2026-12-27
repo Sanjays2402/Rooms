@@ -1,5 +1,5 @@
 //! A stand-in for other people's programs, used by the desktop tests. Opens a few windows and prints their handles.
-//! `panes frozen` stops answering, the way a hung program does.
+//! `panes frozen` stops answering, the way a hung program does. `panes game` opens one window, in front.
 use windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
@@ -23,7 +23,10 @@ fn main() {
             println!("{}", h.0 as isize);
             h
         };
-        if frozen {
+        if std::env::args().any(|a| a == "game") {
+            let h = open("Game", 120, None, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(h);
+        } else if frozen {
             open("Frozen", 60, None, SW_SHOWNOACTIVATE);
             std::thread::sleep(std::time::Duration::from_secs(4));
         } else {

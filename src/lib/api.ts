@@ -8,9 +8,7 @@ export interface Api {
   addRoom(name: string, light: LightName): Promise<State>
   /** Its windows come to the room you are in. */
   removeRoom(id: string): Promise<State>
-  saveRoom(
-    room: Pick<Room, 'id' | 'name' | 'light' | 'wall' | 'picture' | 'volume' | 'output' | 'opens' | 'note'>,
-  ): Promise<State>
+  saveRoom(room: Omit<Room, 'panes'>): Promise<State>
   saveSettings(settings: Settings): Promise<State>
   /** Opens again what was in this room before a restart. Other rooms do it by themselves when you walk in. */
   reopen(): Promise<State>

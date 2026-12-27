@@ -179,6 +179,20 @@ function RoomForm({
       <Group title="Opens with the Room" note="Started when you walk in, if they aren’t already here.">
         <Apps apps={room.opens} empty="Nothing yet." api={api} onChange={(opens) => save({ opens })} />
       </Group>
+      <Group
+        title="Opens by Itself"
+        note="The door opens when one of these starts, and you walk back when it closes."
+      >
+        <div className="mb-2">
+          <Toggle
+            label="When a game starts"
+            note="Games from Steam, Epic, Xbox, GOG, Riot, EA and Ubisoft."
+            on={room.games}
+            onChange={(games) => save({ games })}
+          />
+        </div>
+        <Apps apps={room.calls} empty="No other apps." api={api} onChange={(calls) => save({ calls })} />
+      </Group>
       {onRemove && (
         <Group
           title="Remove This Room"

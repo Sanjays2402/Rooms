@@ -6,6 +6,7 @@ The first version.
 
 - Two rooms, Work and Game, with a hallway between them, and space for two more
 - Take a window with you to the next room
+- A door that opens by itself when a game starts, and takes you back when it ends
 - Each room keeps its windows, and has its own light, wallpaper, volume, sound device and apps
 - Notes that wait on the door until you come back
 - Rooms you leave go quiet

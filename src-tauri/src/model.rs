@@ -35,10 +35,13 @@ pub struct Room {
     pub opens: Vec<LaunchApp>,
     pub note: String,
     pub before: Vec<LaunchApp>,
+    /// Its door opens by itself when a game starts, or when one of these apps does.
+    pub games: bool,
+    pub calls: Vec<LaunchApp>,
 }
 impl Default for Room {
     fn default() -> Self {
-        Room { id: String::new(), name: String::new(), light: "daybreak".into(), wall: "keep".into(), picture: None, volume: None, output: None, opens: vec![], note: String::new(), before: vec![] }
+        Room { id: String::new(), name: String::new(), light: "daybreak".into(), wall: "keep".into(), picture: None, volume: None, output: None, opens: vec![], note: String::new(), before: vec![], games: false, calls: vec![] }
     }
 }
 

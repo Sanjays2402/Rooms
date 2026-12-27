@@ -1,5 +1,5 @@
 //! Moving between rooms. Rule one: write it down first, then touch the window.
-use crate::{desk, model::*, sound, wall};
+use crate::{desk, games, model::*, sound, wall};
 use serde::Serialize;
 use std::{collections::HashSet, path::{Path, PathBuf}, sync::Mutex, thread, time::Duration};
 
@@ -8,6 +8,12 @@ pub struct Core {
     book: Mutex<Book>,
 }
 
+/// A door that opened by itself, and the way back.
+pub struct Trip {
+    pub from: String,
+    pub to: String,
+    folder: String,
+}
 #[derive(Serialize)]
 pub struct Pane {
     id: String,
@@ -200,6 +206,35 @@ impl Core {
         let _ = std::fs::remove_file(self.light_wall(id));
         self.quiet(&mut b);
         self.save(&b)
+    }
+
+    /// Opens a room's door by itself when one of its programs comes to the front. Everything else is put away behind
+    /// it, without the walk. Returns the room to go back to afterwards.
+    pub fn follow(&self, exe: &str) -> Option<Trip> {
+        let (to, from) = {
+            let b = self.book.lock().unwrap();
+            if !b.rooms.iter().any(|r| r.games || !r.calls.is_empty()) {
+                return None;
+            }
+            let called = |r: &&Room| r.calls.iter().any(|a| a.path.eq_ignore_ascii_case(exe));
+            let game = || games::is_game(exe, &games::epic_folders(&games::epic_notes()));
+            let room = b.rooms.iter().find(called).or_else(|| b.rooms.iter().find(|r| r.games).filter(|_| game()))?;
+            if room.id == b.current || b.settings.everywhere.iter().any(|a| a.path.eq_ignore_ascii_case(exe)) {
+                return None;
+            }
+            (room.id.clone(), b.current.clone())
+        };
+        let folder = games::folder(exe);
+        let along: Vec<_> = desk::open_windows(&from, &[]).iter().filter(|w| w.exe.to_lowercase().starts_with(&folder)).map(desk::root).collect();
+        self.enter(&to, None, &along).ok()?;
+        Some(Trip { from, to, folder })
+    }
+    /// Whether the program that opened the door is really gone. Games often start a second one and close the first.
+    pub fn still_there(&self, trip: &Trip) -> Option<u32> {
+        desk::open_windows("", &[]).into_iter().find(|w| w.exe.to_lowercase().starts_with(&trip.folder)).map(|w| w.pid)
+    }
+    pub fn current(&self) -> String {
+        self.book.lock().unwrap().current.clone()
     }
 
     pub fn save_room(&self, room: Room) -> Result<(), String> {

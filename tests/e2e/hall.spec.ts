@@ -87,7 +87,8 @@ test('arranges a room', async ({ page }) => {
   const panel = page.getByRole('dialog', { name: /^Arrange/ }) // its name follows the room’s
   await panel.getByRole('radio', { name: 'Reef' }).click()
   await panel.getByRole('textbox', { name: 'Name' }).fill('Play')
-  await panel.getByRole('button', { name: 'Add an App' }).click()
+  await panel.getByRole('switch', { name: 'When a game starts' }).click()
+  await panel.getByRole('button', { name: 'Add an App' }).first().click()
   await expect(panel).toContainText('Spotify')
   await panel.getByRole('button', { name: 'Remove Spotify' }).click()
   await expect(panel).not.toContainText('Spotify')
@@ -101,6 +102,7 @@ test('arranges a room', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Play' })).toBeVisible()
   await page.getByRole('button', { name: 'Arrange It' }).click()
   await expect(page.getByRole('radio', { name: 'Reef' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'When a game starts' })).toBeChecked()
   await expect(page.getByRole('combobox', { name: 'Sound comes from' })).toContainText('Headset')
 })
 

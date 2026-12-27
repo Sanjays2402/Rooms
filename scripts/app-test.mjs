@@ -70,7 +70,7 @@ writeFileSync(
     current: 'work',
     rooms: [
       { id: 'work', name: 'Work', light: 'daybreak' },
-      { id: 'game', name: 'Game', light: 'ember', wall: 'picture', picture: paper },
+      { id: 'game', name: 'Game', light: 'ember', wall: 'picture', picture: paper, games: true },
     ],
   }),
 )
@@ -143,7 +143,29 @@ await wait(HALL)
 await photo('app-6-awake-again')
 await type('2')
 check('wakes up and still works', await settles(0))
-await type('') // nothing: the hallway is gone by now
+
+// A game starts, and later ends. Nobody touches Rooms.
+again()
+await wait(HALL)
+await type('1')
+await settles(5)
+await wait(3000)
+const shelf = join(data, 'steamapps', 'common', 'Test Game')
+mkdirSync(shelf, { recursive: true })
+copyFileSync(`${release}/examples/panes.exe`, join(shelf, 'game.exe'))
+const game = spawn(join(shelf, 'game.exe'), ['game'], { stdio: 'ignore' })
+check('starting a game opens its door', (await settles(0)) && book().current === 'game', book().current)
+await wait(1000)
+await photo('app-7-game-started')
+game.kill()
+check('closing it walks you back', await settles(5), `(${await shown()} of 5)`)
+check('to the room you came from', await until(() => book().current === 'work'), book().current)
+await wait(2500)
+await photo('app-8-back-at-work')
+again()
+await wait(HALL)
+await type('2')
+await settles(0)
 execFileSync('taskkill', ['/F', '/PID', String(calm.pid)])
 check('and gives everything back at the end', await settles(5))
 if (!existsSync(join(data, 'rooms.json'))) check('the book is still there', false)

@@ -190,6 +190,14 @@ pub fn alive(w: &Hidden) -> bool {
     let same = unsafe { IsWindow(Some(handle(w.hwnd))).as_bool() && pid_of(handle(w.hwnd)) == w.pid };
     same && process(w.pid).is_some_and(|(_, started)| started == w.started)
 }
+pub fn program_exists(pid: u32) -> bool {
+    process(pid).is_some()
+}
+/// The program that owns a window, as (process, path).
+pub fn program_of(h: isize) -> Option<(u32, String)> {
+    let pid = pid_of(handle(h));
+    process(pid).map(|(exe, _)| (pid, exe))
+}
 pub fn visible(w: &Hidden) -> bool {
     unsafe { IsWindowVisible(handle(w.hwnd)).as_bool() }
 }

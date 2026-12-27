@@ -31,6 +31,12 @@ Rooms gives each part of your day a place of its own. When you leave **Work**, e
 
 **Need something with you?** Click an app under your door before you go, and its window comes along.
 
+## Let games open the door
+
+Switch on **When a game starts** for your Game room. Start a game and your work is put away behind it. Close the game and you walk back to where you were.
+
+It knows games from Steam, Epic, Xbox, GOG, Riot, EA and Ubisoft, and you can add other apps yourself.
+
 ## Add more rooms
 
 Start with Work and Game. Add up to two more, such as Movie or Study.

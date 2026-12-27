@@ -1,5 +1,6 @@
 pub mod core;
 pub mod desk;
+pub mod games;
 pub mod model;
 pub mod sound;
 mod wall;
@@ -21,9 +22,9 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM},
     System::{LibraryLoader::GetModuleHandleW, Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE}},
-    UI::WindowsAndMessaging::*,
+    UI::{Accessibility::{SetWinEventHook, HWINEVENTHOOK}, WindowsAndMessaging::*},
 };
 
 struct App {
@@ -244,9 +245,61 @@ fn keys(app: &AppHandle) {
     *app.state::<App>().taken.lock().unwrap() = taken.map(|(k, _)| k).collect();
 }
 
+/// A program came to the front. If a room was waiting for it, its door opens, and closes again once the program ends.
+fn came_forward(app: AppHandle, window: isize) {
+    let a = app.state::<App>();
+    // The hallway is open: you are choosing a door yourself.
+    if app.get_webview_window("hall").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+        return;
+    }
+    let Some((mut pid, exe)) = desk::program_of(window) else { return };
+    let Some(trip) = a.core.follow(&exe) else { return };
+    unsafe {
+        let _ = SetForegroundWindow(HWND(window as *mut _));
+    }
+    loop {
+        wait_for_end(pid);
+        // A game can take a moment to hand over from its launcher to itself.
+        let next = (0..16).find_map(|_| {
+            thread::sleep(Duration::from_millis(250));
+            a.core.still_there(&trip)
+        });
+        match next {
+            Some(p) => pid = p,
+            None => break,
+        }
+    }
+    // Only if you are still where the door took you. If you went somewhere yourself, that was your choice.
+    if a.core.current() == trip.to {
+        call(&app, Some(trip.from));
+    }
+}
+fn wait_for_end(pid: u32) {
+    unsafe {
+        if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(p, INFINITE);
+            let _ = CloseHandle(p);
+        } else {
+            // Some games don't allow this, so look now and then instead.
+            while desk::program_exists(pid) {
+                thread::sleep(Duration::from_secs(2));
+            }
+        }
+    }
+}
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// Windows says when another window comes to the front, so nothing has to keep looking.
+unsafe extern "system" fn front_changed(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
+    let (Some(app), window) = (APP.get().cloned(), h.0 as isize) else { return };
+    if window != 0 {
+        thread::spawn(move || came_forward(app, window));
+    }
+}
+
 static CORE: OnceLock<Arc<Core>> = OnceLock::new();
+/// Listens for two things: Windows shutting down, and another window coming to the front.
 /// Only a real, if invisible, window is told that Windows is shutting down.
-fn watch_shutdown(core: Arc<Core>) {
+fn listen(core: Arc<Core>) {
     unsafe extern "system" fn hear(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         match m {
             WM_QUERYENDSESSION => {
@@ -272,6 +325,7 @@ fn watch_shutdown(core: Arc<Core>) {
         if CreateWindowExW(WS_EX_TOOLWINDOW, class, class, WS_POPUP, 0, 0, 0, 0, None, None, Some(me.into()), None).is_err() {
             return;
         }
+        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front_changed), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
@@ -320,7 +374,7 @@ pub fn run() {
             std::fs::create_dir_all(&folder)?;
             let core = Arc::new(Core::new(folder));
             start_guard();
-            watch_shutdown(core.clone());
+            listen(core.clone());
             let quiet = std::env::args().any(|a| a == "--quiet");
             app.manage(App { core, taken: Mutex::default(), waiting: Mutex::new((!quiet).then_some(None)), ready: Mutex::default(), pulse: AtomicU64::new(0) });
             WebviewWindowBuilder::new(app, "hall", WebviewUrl::default())
@@ -335,6 +389,7 @@ pub fn run() {
                 .build()?;
             tray(app.handle())?;
             keys(app.handle());
+            let _ = APP.set(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())

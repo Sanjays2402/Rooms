@@ -23,6 +23,9 @@ export interface Room {
   panes: Pane[]
   /** Apps that were here before the computer restarted, and can be opened again. */
   before: LaunchApp[]
+  /** Its door opens by itself when a game starts, or when one of these apps does. */
+  games: boolean
+  calls: LaunchApp[]
 }
 export interface Settings {
   walk: boolean

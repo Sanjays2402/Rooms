@@ -24,7 +24,10 @@ fn example(name: &str) -> PathBuf {
 struct Panes(Child, Vec<isize>);
 impl Panes {
     fn open(args: &[&str], count: usize) -> Panes {
-        let mut c = Command::new(example("panes")).args(args).stdout(Stdio::piped()).spawn().unwrap();
+        Panes::from(example("panes"), args, count)
+    }
+    fn from(exe: PathBuf, args: &[&str], count: usize) -> Panes {
+        let mut c = Command::new(exe).args(args).stdout(Stdio::piped()).spawn().unwrap();
         let lines = BufReader::new(c.stdout.take().unwrap()).lines();
         let list = lines.take(count).map(|l| l.unwrap().trim().parse().unwrap()).collect();
         sleep(Duration::from_millis(400));
@@ -110,6 +113,40 @@ fn a_window_and_its_dialog_can_come_along() {
     assert_eq!(shown, [false, false, true, true, true], "it lives in Game now");
     core.close();
     assert_eq!(p.shown(), 5);
+}
+
+#[test]
+fn the_game_door_opens_by_itself() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let work = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let shelf = dir.path().join("steamapps").join("common").join("Test Game");
+    std::fs::create_dir_all(&shelf).unwrap();
+    let exe = shelf.join("game.exe");
+    std::fs::copy(example("panes"), &exe).unwrap();
+    let core = Core::new(dir.path().into());
+    let game = Panes::from(exe, &["game"], 1);
+    let (_, path) = desk::program_of(game.1[0]).unwrap();
+
+    assert!(core.follow(&path).is_none(), "off until someone switches it on");
+    let mut b = Book::open(&dir.path().join("rooms.json"));
+    b.room_mut("game").unwrap().games = true;
+    core.save_room(b.room("game").unwrap().clone()).unwrap();
+    assert!(core.follow(&work_path(&work)).is_none(), "an ordinary program opens no door");
+    let trip = core.follow(&path).expect("the door opens");
+    assert_eq!((trip.from.as_str(), trip.to.as_str(), core.current().as_str()), ("work", "game", "game"));
+    assert_eq!((work.shown(), game.shown()), (0, 1), "work is put away and the game stays");
+    assert!(core.follow(&path).is_none(), "once is enough");
+    assert!(core.still_there(&trip).is_some());
+    drop(game);
+    until("the game never ended", 3, || core.still_there(&trip).is_none());
+    core.enter(&trip.from, None, &[]).unwrap();
+    assert_eq!(work.shown(), 5);
+    core.close();
+}
+fn work_path(p: &Panes) -> String {
+    desk::program_of(p.1[0]).unwrap().1
 }
 
 #[test]

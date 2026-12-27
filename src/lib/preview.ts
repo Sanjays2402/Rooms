@@ -31,6 +31,8 @@ const blank = (id: string, name: string, light: LightName): Room => ({
   opens: [],
   note: '',
   before: [],
+  games: false,
+  calls: [],
   panes: [],
 })
 /** A made-up desk, so the hallway can be designed and tested without touching anybody's windows. */
@@ -56,6 +58,8 @@ export function preview(): Api {
         opens: [],
         note: '',
         before: q.has('restart') ? [{ path: 'x', name: 'Word' }] : [],
+        games: false,
+        calls: [],
         panes: q.has('empty')
           ? []
           : [
@@ -76,6 +80,8 @@ export function preview(): Api {
         opens: [{ path: 'C:\\Epic\\Launcher.exe', name: 'Epic Games Launcher' }],
         note: q.get('note') ?? '',
         before: q.has('before') ? [{ path: 'x', name: 'Discord' }] : [],
+        games: false,
+        calls: [],
         panes: q.has('fresh') ? [] : [pane('5', 'Library', 'Library'), pane('6', 'Chat', 'Friends')],
       },
     ],

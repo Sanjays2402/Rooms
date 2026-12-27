@@ -1,7 +1,25 @@
 import type { Api } from './api'
 import type { Pane, State } from './types'
 
-const pane = (id: string, app: string, title: string): Pane => ({ id, app, title, icon: null })
+// Plain drawings, not real logos: a letter, a globe, a table, an envelope, a controller and a speech bubble.
+const DRAWN: Record<string, [color: string, path: string]> = {
+  Letter: ['#3f7fe0', 'M10 9h12M10 14h12M10 19h7'],
+  Browser: ['#2f9e8f', 'M16 7a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM7 16h18M16 7c4 5 4 13 0 18M16 7c-4 5-4 13 0 18'],
+  Budget: ['#4a9a52', 'M8 9h16v14H8zM8 14h16M8 18.500h16M14 9v14'],
+  Mail: ['#c9822b', 'M7 10h18v12H7zM7 10.500l9 7 9-7'],
+  Library: [
+    '#d2492a',
+    'M10 12h12a4 4 0 0 1 4 4l.5 4a2.500 2.500 0 0 1-4.500 1.500L20 19h-8l-2 2.500A2.500 2.500 0 0 1 5.500 20l.5-4a4 4 0 0 1 4-4ZM11 14v3M9.500 15.500h3M21 15.500v.01',
+  ],
+  Chat: ['#6a62c9', 'M8 9h16v11h-9l-4 4v-4H8z'],
+}
+const draw = (app: string) => {
+  const [color, path] = DRAWN[app]
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${color}"/><path d="${path}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  )}`
+}
+const pane = (id: string, app: string, title: string): Pane => ({ id, app, title, icon: draw(app) })
 /** A made-up desk, so the hallway can be designed and tested without touching anybody's windows. */
 export function preview(): Api {
   const q = new URLSearchParams(location.search)
@@ -28,9 +46,9 @@ export function preview(): Api {
         panes: q.has('empty')
           ? []
           : [
-              pane('1', 'Word', 'Lease draft'),
-              pane('2', 'Edge', 'Invoices'),
-              pane('3', 'Excel', 'Budget 2027'),
+              pane('1', 'Letter', 'Lease draft'),
+              pane('2', 'Browser', 'Invoices'),
+              pane('3', 'Budget', 'Budget 2027'),
               pane('4', 'Mail', 'Inbox'),
             ],
       },
@@ -45,7 +63,7 @@ export function preview(): Api {
         opens: [{ path: 'C:\\Epic\\Launcher.exe', name: 'Epic Games Launcher' }],
         note: q.get('note') ?? '',
         before: q.has('before') ? [{ path: 'x', name: 'Discord' }] : [],
-        panes: q.has('fresh') ? [] : [pane('5', 'Epic Games', 'Library'), pane('6', 'Discord', 'Friends')],
+        panes: q.has('fresh') ? [] : [pane('5', 'Library', 'Library'), pane('6', 'Chat', 'Friends')],
       },
     ],
   }

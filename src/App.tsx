@@ -3,7 +3,7 @@ import { ArrowLeft, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Api } from './lib/api'
 import { LIGHTS, type Room, type State } from './lib/types'
-import { doorBox, DOOR_X, Hall, HOME, light, project, type Light, type Vec3, type View } from './scene/hall'
+import { doorBox, DOOR_X, Hall, HOME, light, type Light, type Vec3, type View } from './scene/hall'
 import { AppIcon, Button, cx, Key } from './ui/kit'
 import { HallPanel, RoomPanel } from './ui/panels'
 
@@ -415,11 +415,15 @@ function NotePaper({
   setNote(s: string): void
   onDone(): void
 }) {
-  const at = project(DOOR_X[index] + (DOOR_X[index] < 0 ? -1.13 : 1.13), 1.72, view, size.width, size.height),
-    width = Math.max(168, at.scale * 0.78)
+  // It hangs on the wall between the door and the edge of the screen, however narrow that is.
+  const box = doorBox(index, view, size.width, size.height),
+    wall = doorBox(0, { cam: HOME }, size.width, size.height).left,
+    width = Math.min(Math.max(168, box.scale * 0.78), wall - 32),
+    gap = Math.min(box.scale * 0.18, (wall - width) / 2) + width / 2,
+    at = { x: index === 0 ? box.left - gap : box.left + box.width + gap, y: box.top + box.scale * 0.62 }
   return (
     <div
-      className="absolute -translate-x-1/2 rotate-[0.8deg] bg-paper p-4 text-on-paper shadow-(--paper-shadow) transition-[rotate] duration-200 ease-settle focus-within:rotate-0"
+      className="absolute -translate-x-1/2 rotate-[0.8deg] bg-paper p-4 text-on-paper shadow-(--paper-shadow) transition-[rotate] duration-200 ease-settle focus-within:rotate-0 outline-offset-4 outline-ink has-[:focus-visible]:outline-2"
       style={{ left: at.x, top: at.y, width }}
     >
       <label htmlFor="note" className="sr-only">
@@ -435,7 +439,7 @@ function NotePaper({
         value={note}
         onChange={(e) => setNote(e.target.value)}
         onBlur={onDone}
-        className="block w-full resize-none bg-transparent font-hand text-[1.0625rem] leading-snug outline-offset-8 outline-on-paper placeholder:text-paper-quiet"
+        className="block w-full resize-none bg-transparent font-hand text-[1.0625rem] leading-snug outline-none placeholder:text-paper-quiet"
       />
     </div>
   )

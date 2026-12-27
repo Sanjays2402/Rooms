@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LIGHTS } from '../../src/lib/types'
-import { doorBox, DOOR_X, HOME, light, project } from '../../src/scene/hall'
+import { detailFor, doorBox, DOOR_X, HOME, light, project } from '../../src/scene/hall'
 import { ROOM_COUNT } from '../../src/scene/shader'
 
 describe('where things land on screen', () => {
@@ -29,4 +29,11 @@ it('turns a colour into light', () => {
   expect(light('#000000', 3)).toEqual([0, 0, 0])
   expect(light('#808080')[0]).toBeCloseTo(0.216, 2)
   for (const l of Object.values(LIGHTS)) expect(l.top + l.low).toMatch(/^#[\da-f]{6}#[\da-f]{6}$/)
+})
+it('draws in full on a fast computer, and softer on a slow one', () => {
+  const screen = 2560 * 1600
+  expect(detailFor(0.5 / (1707 * 1067 * 4), screen)).toEqual([1, 4]) // a gaming laptop
+  expect(detailFor(0, screen)).toEqual([1, 4])
+  expect(detailFor(1e-6, screen)[1]).toBe(1)
+  expect(detailFor(1, screen)).toEqual([0.18, 1]) // no graphics card at all
 })

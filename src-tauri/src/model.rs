@@ -117,6 +117,10 @@ impl Book {
             return;
         }
         for h in gone {
+            // Store apps share one host program, and starting that opens nothing.
+            if h.exe.to_lowercase().ends_with("applicationframehost.exe") {
+                continue;
+            }
             if let Some(room) = self.room_mut(&h.room) {
                 if !room.before.iter().any(|a| a.path.eq_ignore_ascii_case(&h.exe)) {
                     room.before.push(LaunchApp { path: h.exe, name: h.app });
@@ -167,11 +171,12 @@ mod tests {
 
     #[test]
     fn after_a_restart_lost_windows_can_be_opened_again_once_each() {
-        let all = vec![hidden("game", "C:\\A.exe", 1), hidden("game", "c:\\a.EXE", 2), hidden("work", "B.exe", 3)];
+        let all = vec![hidden("game", "C:\\A.exe", 1), hidden("game", "c:\\a.EXE", 2), hidden("work", "B.exe", 3), hidden("work", "C:\\Windows\\ApplicationFrameHost.exe", 4)];
         let mut b = Book { hidden: all.clone(), ..Book::default() };
         b.forget_dead(|h| h.hwnd == 3, true);
         assert_eq!(b.hidden, vec![all[2].clone()]);
         assert_eq!(b.room("game").unwrap().before.len(), 1);
+        assert!(b.room("work").unwrap().before.is_empty());
         // Closing a window by hand is not a restart, so it isn't offered again.
         let mut b = Book { hidden: all, ..Book::default() };
         b.forget_dead(|_| false, false);

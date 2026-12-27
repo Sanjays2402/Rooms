@@ -38,12 +38,27 @@ const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) 
 export const light = (hex: string, power = 1): Vec3 =>
   [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255) * power) as Vec3
 
+/** Finest first: how much of the screen's resolution to draw, and how often to sample each point. */
+const DETAIL = [
+  [1, 4],
+  [0.75, 4],
+  [0.75, 1],
+  [0.5, 1],
+  [0.3, 1],
+  [0.18, 1],
+] as const
+/** The finest detail that keeps a frame under 9 ms, given what one sample of one point costs. */
+export const detailFor = (msPerSample: number, points: number) =>
+  DETAIL.find(([scale, samples]) => msPerSample * points * scale * scale * samples < 9) ?? DETAIL.at(-1)!
+
 /** Draws only when something changed, so an open hallway that nobody touches costs nothing. */
 export class Hall {
   private gl: WebGL2RenderingContext
   private program: WebGLProgram
   private at = new Map<string, WebGLUniformLocation | null>()
   private frame = 0
+  private cost: number | null = null
+  private samples = 4
   view: View | null = null
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -86,14 +101,32 @@ export class Hall {
     return this.at.get(name)!
   }
   resize() {
-    const ratio = Math.min(devicePixelRatio, 2),
-      { clientWidth: w, clientHeight: h } = this.canvas
-    const [pw, ph] = [Math.round(w * ratio), Math.round(h * ratio)]
+    const { clientWidth: w, clientHeight: h } = this.canvas,
+      full = Math.min(devicePixelRatio, 2),
+      [scale, samples] = detailFor(this.measure(), w * h * full * full)
+    this.samples = samples
+    const [pw, ph] = [Math.round(w * full * scale), Math.round(h * full * scale)]
     if (this.canvas.width !== pw || this.canvas.height !== ph) {
       this.canvas.width = pw
       this.canvas.height = ph
       this.draw()
     }
+  }
+  /** Times one small drawing, once, so a slow computer gets a softer picture instead of a jerky walk. */
+  private measure() {
+    if (this.cost !== null || !this.view) return this.cost ?? 0
+    const { gl } = this,
+      [w, h] = [160, 100],
+      done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    this.canvas.width = w
+    this.canvas.height = h
+    this.samples = 4
+    this.draw()
+    done() // the first drawing also prepares the shader, so it doesn't count
+    const start = performance.now()
+    for (let i = 0; i < 3; i++) this.draw()
+    done()
+    return (this.cost = (performance.now() - start) / (3 * w * h * 4))
   }
   show(view: View) {
     this.view = view
@@ -110,7 +143,7 @@ export class Hall {
     gl.uniform3f(this.u('uCam'), ...v.cam)
     gl.uniform2f(this.u('uLens'), LENS.half, LENS.shift)
     gl.uniform1f(this.u('uDay'), v.day)
-    gl.uniform1i(this.u('uSamples'), 4)
+    gl.uniform1i(this.u('uSamples'), this.samples)
     gl.uniform1fv(this.u('uDoorX'), DOOR_X.slice(0, ROOM_COUNT))
     gl.uniform1fv(this.u('uAngle'), v.angle)
     gl.uniform1fv(this.u('uGlow'), v.glow)

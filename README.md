@@ -1,43 +1,50 @@
-# Rooms
+<h1 align="center">Rooms</h1>
+<p align="center">Leave a room and come back to it exactly as it was.</p>
 
-Leave a room and come back to it exactly as it was.
+![Walking from Work into Game](docs/walk.webp)
 
-Your PC gets two rooms, Work and Game. Press **Ctrl+Alt+R** to step into the hallway and choose a door. The windows you were using are put away, and the other room's windows are back where you left them, with that room's wallpaper, sound and light. Leave yourself a note, and it's on the door when you return.
+## Why
 
-## Using it
+Your work and your games share one screen. To relax, you close or minimise everything. To get back to work, you find it all again and try to remember where you were.
 
-| Keys | |
+Rooms gives each part of your day a place of its own. When you leave **Work**, everything stays as you left it, behind a door. When you walk back in, it's all still there.
+
+## How it works
+
+**1. Step into the hallway.** Press **Ctrl + Alt + R**. The room you're in stands open. The other one glows under its door.
+
+![The hallway, with Work open and Game behind its door](docs/hallway.jpg)
+
+**2. Leave yourself a note.** Write what you were doing. It will be on the door when you come back.
+
+**3. Walk through the other door.** The windows you were using are put away, and the other room's windows are back in their places. Apps in the room you left go quiet.
+
+## Make each room yours
+
+Give a room its own light, wallpaper, volume, speakers or headset, and the apps that open when you walk in.
+
+![Choosing a light for the Game room](docs/arrange.jpg)
+
+By day, the hallway is bright. It follows the light or dark setting in Windows.
+
+![The hallway by day](docs/day.jpg)
+
+## Keys
+
+| | |
 |---|---|
-| Ctrl+Alt+R | Step into the hall |
-| Ctrl+Alt+1, Ctrl+Alt+2 | Go straight to Work or Game |
-| Esc | Back to where you were |
+| **Ctrl + Alt + R** | Step into the hallway |
+| **Ctrl + Alt + 1** | Go straight to Work |
+| **Ctrl + Alt + 2** | Go straight to Game |
+| **Esc** | Go back to where you were |
 
-- **Arrange It** sets a room's light, wallpaper, volume, sound device, and the apps that open with it.
-- **Settings** has apps that stay in every room, and **Bring Everything Back**.
+## Good to know
 
-## Your windows are safe
+- **Nothing is ever closed.** Rooms only hides windows. If it stops unexpectedly, it's built to bring them all back.
+- **Everything stays on your computer.** There's no account, and nothing is sent anywhere.
+- **Music or chat can stay with you.** Choose apps that are in every room.
+- **Some windows can't be put away,** such as apps running as administrator. Rooms tells you which ones stayed.
+- **After a restart,** a room's apps open again, but not always at the same page. Apps from the Microsoft Store don't reopen.
+- **It works on Windows,** and it's an early version.
 
-Rooms hides windows. It never closes or moves them. Before it touches one, it writes down which windows it is about to hide. If Rooms crashes or is killed, a second small process brings every window back. If that is gone too, they come back the next time Rooms starts. When Windows shuts down, everything is shown first, so apps can ask about unsaved work.
-
-## Limits
-
-- Apps running as administrator can't be put away. Rooms tells you which ones stayed.
-- After a restart, a room's apps open again, but not always at the same document.
-- Notifications aren't silenced. Windows gives other programs no supported way to do that.
-- Keyboard lights aren't controlled yet.
-- Windows only.
-
-## Building it
-
-Needs Node.js 24, Rust and the Visual Studio C++ Build Tools.
-
-```
-npm install
-npm run dev         # the hallway in a browser, with a made-up desk
-npm run app         # the real thing
-npm run app:build   # an installer
-```
-
-`npm test` and `npm run test:e2e` are safe to run anywhere. The tests in `src-tauri/tests` and `scripts/app-test.mjs` move real windows, so they only run in CI.
-
-See [DESIGN.md](DESIGN.md) for how it should look and sound.
+The pictures show made-up windows. Want to build it or change it? See [Working on Rooms](docs/DEVELOPMENT.md).

@@ -122,6 +122,27 @@ test('fades instead of walking when motion is reduced', async ({ page }) => {
   await phase(page, 'away')
 })
 
+for (const [width, height] of [
+  [1024, 768],
+  [1280, 1024],
+  [3440, 1440],
+])
+  test(`everything fits at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await open(page)
+    const paper = page.getByLabel(/A note for/)
+    for (const x of [
+      paper,
+      page.getByRole('button', { name: 'Settings' }),
+      page.getByRole('heading', { name: 'Game' }),
+    ])
+      await expect(x).toBeInViewport({ ratio: 1 })
+    const note = (await paper.boundingBox())!,
+      door = (await page.locator('[data-door="0"]').boundingBox())!
+    expect(note.x).toBeGreaterThan(8)
+    expect(note.x + note.width).toBeLessThan(door.x)
+  })
+
 test('long names and notes stay inside their place', async ({ page }) => {
   const long = 'Averyveryverylongroomname'
   await open(page, `?name=${long}&note=${'Antidisestablishmentarianism '.repeat(8)}`)

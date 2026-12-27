@@ -100,7 +100,21 @@ writeFileSync(
 const ownWall = await wall()
 const start = (stderr = 'inherit') =>
   spawn(`${release}/rooms.exe`, { env, stdio: ['ignore', 'inherit', stderr] })
-const again = () => execFileSync(`${release}/rooms.exe`, { env }) // opening it a second time calls the hallway
+/** A call made while the hallway is still fading out is ignored, so it has to be gone before it is called again. */
+async function gone() {
+  for (let i = 0; i < 120; i++) {
+    if ((await ps(`[U.W]::IsWindowVisible([U.W]::FindWindow([NullString]::Value, 'Rooms'))`)) !== 'True') {
+      return await wait(1000)
+    }
+    await wait(250)
+  }
+  check('the hallway goes away', false)
+}
+// Opening Rooms a second time calls the hallway.
+async function again() {
+  await gone()
+  execFileSync(`${release}/rooms.exe`, { env })
+}
 
 const app = start()
 await hallway()
@@ -116,7 +130,7 @@ await photo('app-3-game')
 check('the note was kept', book().rooms[0].note === 'Send the invoice', JSON.stringify(book().rooms[0].note))
 check('Game has its own wallpaper', (await wall()) === paper, await wall())
 
-again()
+await again()
 await hallway()
 await photo('app-4-note-on-door')
 await type('1')
@@ -129,7 +143,7 @@ check(
   `${await wall()} (was ${ownWall})`,
 )
 
-again()
+await again()
 await hallway()
 await type('2')
 check('put away again', await arrives('game', 0), await where())
@@ -170,18 +184,18 @@ check(
   asleep.renderer < awake.renderer,
   `(${awake.renderer} to ${asleep.renderer} MB)`,
 )
-again()
+await again()
 await hallway()
 await photo('app-6-awake-again')
 await type('2')
 check('wakes up and still works', await arrives('game', 0), await where())
 
 // A game starts, and later ends. Nobody touches Rooms.
-again()
+await again()
 await hallway()
 await type('1')
 check('back in Work before the game', await arrives('work', 5), await where())
-await wait(3000)
+await gone()
 const shelf = join(data, 'steamapps', 'common', 'Test Game')
 mkdirSync(shelf, { recursive: true })
 copyFileSync(`${release}/examples/panes.exe`, join(shelf, 'game.exe'))
@@ -193,7 +207,7 @@ game.kill()
 check('closing it walks you back to where you were', await arrives('work', 5), await where())
 await wait(2500)
 await photo('app-8-back-at-work')
-again()
+await again()
 await hallway()
 await type('2')
 await arrives('game', 0)
@@ -206,13 +220,13 @@ if (!existsSync(join(data, 'rooms.json'))) check('the book is still there', fals
 const cli = spawn(`${release}/rooms.exe`, ['--room', 'work'], { env, stdio: 'inherit' })
 await hallway()
 check('--room work walks straight into Work', await arrives('work', 0), await where())
-await wait(3000)
+await gone()
 execFileSync(`${release}/rooms.exe`, ['--room', 'game'], { env })
 check('--room game from another copy walks to Game', await arrives('game', 5), await where())
-await wait(3000)
+await gone()
 execFileSync(`${release}/rooms.exe`, ['--room=work'], { env })
 check('--room=work works too', await arrives('work', 0), await where())
-await wait(3000)
+await gone()
 execFileSync(`${release}/rooms.exe`, ['--back'], { env })
 check('--back brings every window back', await settles(5))
 check('and nothing stays written down', await until(() => book().hidden.length === 0))

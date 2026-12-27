@@ -1,0 +1,50 @@
+name: CI
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'ci-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx prettier --check .
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: New-Item -ItemType Directory dist -Force; Set-Content dist/index.html '<!doctype html>'
+      # These hide and show real windows, so they never run on a computer someone is using.
+      - run: cargo test --locked
+        working-directory: src-tauri
+        env: { ROOMS_DESKTOP_TESTS: '1' }
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npm run app:build
+      - run: cargo build --release --example panes
+        working-directory: src-tauri
+      - run: node scripts/app-test.mjs
+        timeout-minutes: 5
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: Rooms-Windows, path: "src-tauri/target/release/bundle/nsis/*.exe\nshots/*.png", if-no-files-found: warn }

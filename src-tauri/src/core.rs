@@ -1,0 +1,284 @@
+//! Moving between rooms. Rule one: write it down first, then touch the window.
+use crate::{desk, model::*, sound, wall};
+use serde::Serialize;
+use std::{collections::HashSet, path::{Path, PathBuf}, sync::Mutex, thread, time::Duration};
+
+pub struct Core {
+    folder: PathBuf,
+    book: Mutex<Book>,
+}
+
+#[derive(Serialize)]
+pub struct Pane {
+    id: String,
+    title: String,
+    app: String,
+    icon: Option<String>,
+}
+#[derive(Serialize)]
+pub struct RoomView {
+    #[serde(flatten)]
+    room: Room,
+    panes: Vec<Pane>,
+}
+#[derive(Serialize)]
+pub struct Output {
+    id: String,
+    name: String,
+}
+#[derive(Serialize)]
+pub struct State {
+    pub current: String,
+    pub rooms: Vec<RoomView>,
+    pub outputs: Vec<Output>,
+    pub settings: Settings,
+    pub taken: Vec<String>,
+}
+
+fn problem(e: impl std::fmt::Display) -> String {
+    format!("Rooms couldn’t write down where your windows are, so it didn’t move any. {e}")
+}
+
+impl Core {
+    /// Opens the book. Windows still hidden from last time mean that something went wrong, so they come back first.
+    pub fn new(folder: PathBuf) -> Core {
+        let core = Core { book: Mutex::new(Book::open(&folder.join("rooms.json"))), folder };
+        {
+            let mut b = core.book.lock().unwrap();
+            desk::show(&b.hidden);
+            b.forget_dead(desk::alive, true);
+            b.hidden.clear();
+            b.resting = false;
+            let _ = core.save(&b);
+        }
+        core
+    }
+    fn save(&self, b: &Book) -> Result<(), String> {
+        b.save(&self.path()).map_err(problem)
+    }
+    fn path(&self) -> PathBuf {
+        self.folder.join("rooms.json")
+    }
+    fn light_wall(&self, room: &str) -> PathBuf {
+        self.folder.join(format!("light-{room}.png"))
+    }
+
+    pub fn state(&self, taken: Vec<String>) -> State {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        b.forget_dead(desk::alive, false);
+        let here = desk::open_windows(&b.current, &[]);
+        let rooms = b.rooms.iter().map(|r| {
+            let list = if r.id == b.current { &here } else { &b.hidden };
+            let panes = list.iter().filter(|w| w.main && w.room == r.id);
+            RoomView { room: r.clone(), panes: panes.map(|w| Pane { id: w.hwnd.to_string(), title: w.title.clone(), app: w.app.clone(), icon: desk::icon(&w.exe) }).collect() }
+        });
+        let rooms = rooms.collect();
+        State { current: b.current.clone(), rooms, outputs: sound::outputs().into_iter().map(|(id, name)| Output { id, name }).collect(), settings: b.settings.clone(), taken }
+    }
+
+    /// Returns the windows that wouldn't be put away.
+    pub fn enter(&self, id: &str, note: Option<String>) -> Result<Vec<String>, String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        if b.room(id).is_none() {
+            return Err("That room doesn’t exist.".into());
+        }
+        let from = b.current.clone();
+        if let (Some(n), Some(r)) = (note, b.room_mut(&from)) {
+            r.note = n.chars().take(160).collect();
+        }
+        if from == id {
+            return self.save(&b).map(|_| vec![]);
+        }
+        let leaving = desk::open_windows(&from, &b.settings.everywhere);
+        let undo = b.clone();
+        b.hidden.retain(|h| !leaving.iter().any(|w| w.hwnd == h.hwnd));
+        b.hidden.extend(leaving.iter().cloned());
+        b.current = id.into();
+        if let Err(e) = self.save(&b) {
+            *b = undo;
+            return Err(e);
+        }
+
+        let stuck = desk::hide(&leaving);
+        let coming: Vec<_> = b.hidden.iter().filter(|w| w.room == id).cloned().collect();
+        let late = desk::show(&coming);
+        // A window stays written down until it is really back on screen.
+        b.hidden.retain(|w| late.contains(w) || (w.room != id && !stuck.contains(w)));
+
+        let room = b.room(id).unwrap().clone();
+        self.dress(&mut b, &room);
+        let start: Vec<_> = room.before.iter().chain(&room.opens).cloned().collect();
+        b.room_mut(id).unwrap().before.clear();
+        self.save(&b)?;
+        let running: HashSet<String> = desk::open_windows(id, &[]).iter().chain(&b.hidden).map(|w| w.exe.to_lowercase()).collect();
+        thread::spawn(move || {
+            sound::com();
+            let mut done = running;
+            for a in start {
+                if done.insert(a.path.to_lowercase()) {
+                    desk::launch(&a.path);
+                }
+            }
+        });
+        let mut names: Vec<_> = stuck.into_iter().filter(|w| w.main).map(|w| w.app).collect();
+        names.dedup();
+        Ok(names)
+    }
+
+    /// Wallpaper and sound. None of it is worth stopping for, so a failure here only leaves things as they were.
+    fn dress(&self, b: &mut Book, room: &Room) {
+        let paper = match room.wall.as_str() {
+            "light" => Some(self.light_wall(&room.id)).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()),
+            "picture" => room.picture.clone().filter(|p| Path::new(p).exists()),
+            _ => None,
+        };
+        match (paper, &b.own_wall) {
+            (Some(p), own) => {
+                if own.is_none() {
+                    b.own_wall = wall::keep_own(&self.folder);
+                }
+                // Without a safe copy of the user's own, theirs stays up.
+                if b.own_wall.is_some() {
+                    let _ = wall::set(&p);
+                }
+            }
+            (None, Some(own)) => {
+                if wall::set(own).is_ok() {
+                    b.own_wall = None;
+                }
+            }
+            _ => {}
+        }
+        if let Some(o) = &room.output {
+            let _ = sound::use_output(o);
+        }
+        if let Some(v) = room.volume {
+            let _ = sound::set_volume(v);
+        }
+        self.quiet(b);
+    }
+    fn quiet(&self, b: &mut Book) {
+        let mut quiet: HashSet<String> = if b.settings.hush { b.hidden.iter().map(|w| w.exe.to_lowercase()).collect() } else { HashSet::new() };
+        // A program with windows in this room too keeps its sound.
+        for w in desk::open_windows("", &[]) {
+            quiet.remove(&w.exe.to_lowercase());
+        }
+        if !quiet.is_empty() || !b.hushed.is_empty() {
+            b.hushed = sound::hush(&quiet, &b.hushed);
+        }
+    }
+
+    pub fn save_room(&self, room: Room) -> Result<(), String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        let Some(r) = b.room_mut(&room.id) else { return Err("That room doesn’t exist.".into()) };
+        let looks = (&r.wall, &r.picture, &r.output, r.volume) != (&room.wall, &room.picture, &room.output, room.volume);
+        *r = Room { before: std::mem::take(&mut r.before), ..room.clone() };
+        if looks && b.current == room.id {
+            self.dress(&mut b, &room);
+        }
+        self.save(&b)
+    }
+    pub fn save_wall(&self, id: &str, png: &[u8]) -> Result<(), String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        let Some(room) = b.room(id).cloned() else { return Err("That room doesn’t exist.".into()) };
+        if !png.starts_with(b"\x89PNG") {
+            return Err("That isn’t a picture.".into());
+        }
+        std::fs::write(self.light_wall(&room.id), png).map_err(|e| e.to_string())?;
+        if b.current == id && room.wall == "light" {
+            self.dress(&mut b, &room);
+        }
+        self.save(&b)
+    }
+    pub fn save_settings(&self, s: Settings) -> Result<(), String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        b.settings = s;
+        self.quiet(&mut b);
+        self.save(&b)
+    }
+    pub fn reopen(&self) -> Result<(), String> {
+        let mut b = self.book.lock().unwrap();
+        let id = b.current.clone();
+        for a in std::mem::take(&mut b.room_mut(&id).unwrap().before) {
+            desk::launch(&a.path);
+        }
+        self.save(&b)
+    }
+
+    /// Every hidden window comes back, and everything is heard again.
+    pub fn bring_back(&self) -> Result<(), String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        Self::release(&mut b);
+        self.save(&b)
+    }
+    fn release(b: &mut Book) {
+        let late = desk::show(&b.hidden);
+        b.hidden.retain(|w| late.contains(w));
+        b.hushed = sound::hush(&HashSet::new(), &b.hushed);
+    }
+    fn undress(b: &mut Book) {
+        if let Some(own) = &b.own_wall {
+            if wall::set(own).is_ok() {
+                b.own_wall = None;
+            }
+        }
+    }
+    pub fn close(&self) {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        Self::release(&mut b);
+        Self::undress(&mut b);
+        let _ = self.save(&b);
+    }
+
+    /// Windows is shutting down. Every window has to be on screen to ask about unsaved work, but the rooms are
+    /// remembered so their apps can be opened again afterwards.
+    pub fn rest(&self) {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        if b.resting {
+            return;
+        }
+        let here = desk::open_windows(&b.current, &[]);
+        desk::show(&b.hidden);
+        b.hidden.extend(here);
+        b.hushed = sound::hush(&HashSet::new(), &b.hushed);
+        b.resting = true;
+        let _ = self.save(&b);
+    }
+    /// The shutdown was called off. Everything is on screen, so everything is in this room now.
+    pub fn stay(&self) {
+        let mut b = self.book.lock().unwrap();
+        if b.resting {
+            b.resting = false;
+            b.hidden.clear();
+            let _ = self.save(&b);
+        }
+    }
+    pub fn focus_front(&self) {
+        let current = self.book.lock().unwrap().current.clone();
+        thread::sleep(Duration::from_millis(30));
+        desk::focus_front(&desk::open_windows(&current, &[]));
+    }
+}
+
+/// Runs in a second, tiny process that waits for the first to end. If windows are still hidden then, it brings them back.
+pub fn guard(folder: &Path, wait: impl FnOnce()) {
+    wait();
+    sound::com();
+    let path = folder.join("rooms.json");
+    let mut b = Book::open(&path);
+    desk::show(&b.hidden);
+    if b.resting || (b.hidden.is_empty() && b.hushed.is_empty() && b.own_wall.is_none()) {
+        return;
+    }
+    Core::release(&mut b);
+    Core::undress(&mut b);
+    let _ = b.save(&path);
+}

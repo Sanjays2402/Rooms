@@ -1,0 +1,151 @@
+import { AxeBuilder } from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+
+const open = async (page: Page, query = '') => {
+  page.on('pageerror', (e) => {
+    throw e
+  })
+  await page.goto('/' + query)
+  await expect(page.locator('[data-phase=hall]')).toBeVisible()
+}
+const phase = (page: Page, p: string) => expect(page.locator(`[data-phase=${p}]`)).toHaveCount(1)
+const call = (page: Page, to: string | null) =>
+  page.evaluate((t) => void (window as unknown as { call(t: string | null): void }).call(t), to)
+const here = (page: Page, name: string) =>
+  expect(page.getByRole('region', { name, exact: true })).toContainText('You’re here')
+
+test('walks into a room, and back out into the hall', async ({ page }) => {
+  await open(page)
+  await here(page, 'Work')
+  await expect(page.getByRole('region', { name: 'Game' })).toContainText('2 windows waiting')
+  await page.getByRole('button', { name: 'Enter Game', exact: true }).click()
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await here(page, 'Game')
+  await expect(page.getByRole('region', { name: 'Work' })).toContainText('4 windows waiting')
+})
+
+test('a note is on the door when you come back', async ({ page }) => {
+  await open(page)
+  await page.getByLabel('A note for when you come back to Work').fill('Finish the invoice')
+  await page.keyboard.press('1') // typing a number is not a command
+  await expect(page.getByLabel(/A note for/)).toHaveValue('Finish the invoice1')
+  await page.getByRole('button', { name: 'Enter Game', exact: true }).click()
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await expect(page.getByRole('region', { name: 'Work' })).toContainText('Finish the invoice1')
+  await expect(page.getByLabel('A note for when you come back to Game')).toHaveValue('')
+})
+
+test('works from the keyboard alone', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('button', { name: /^Enter Game, 2/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await page.keyboard.press('1')
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await here(page, 'Work')
+  await page.keyboard.press('Escape')
+  await phase(page, 'away')
+})
+
+test('a key goes straight to a room, without stopping in the hall', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('Escape')
+  await phase(page, 'away')
+  await call(page, 'game')
+  await phase(page, 'walking')
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await here(page, 'Game')
+})
+
+test('says so when something goes wrong, and moves nothing', async ({ page }) => {
+  await open(page, '?fail')
+  await page.getByRole('button', { name: 'Enter Game', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('Nothing was moved')
+  await here(page, 'Work')
+})
+test('names a window that had to stay', async ({ page }) => {
+  await open(page, '?stuck')
+  await page.getByRole('button', { name: 'Enter Game', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('Task Manager stayed on screen')
+  await here(page, 'Game')
+})
+
+test('arranges a room', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  const panel = page.getByRole('dialog', { name: /^Arrange/ }) // its name follows the room’s
+  await panel.getByRole('radio', { name: 'Reef' }).click()
+  await panel.getByRole('textbox', { name: 'Name' }).fill('Play')
+  await panel.getByRole('button', { name: 'Add an App' }).click()
+  await expect(panel).toContainText('Spotify')
+  await panel.getByRole('button', { name: 'Remove Spotify' }).click()
+  await expect(panel).not.toContainText('Spotify')
+  await panel.getByRole('combobox', { name: 'Sound comes from' }).click()
+  await page.getByRole('option', { name: 'Headset' }).click()
+  await panel.getByRole('switch', { name: 'Set the volume' }).click()
+  await expect(panel.getByRole('slider')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await phase(page, 'hall') // Escape closed the panel, not the hallway
+  await expect(page.getByRole('heading', { name: 'Play' })).toBeVisible()
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  await expect(page.getByRole('radio', { name: 'Reef' })).toBeChecked()
+  await expect(page.getByRole('combobox', { name: 'Sound comes from' })).toContainText('Headset')
+})
+
+test('brings everything back, and asks before quitting', async ({ page }) => {
+  await open(page, '?taken')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const panel = page.getByRole('dialog', { name: 'The Hallway' })
+  await expect(panel).toContainText('Another app uses these keys')
+  await panel.getByRole('button', { name: 'Bring Them All Here' }).click()
+  await expect(panel).toContainText('No windows are hidden right now.')
+  await panel.getByRole('button', { name: 'Quit Rooms' }).click()
+  await expect(panel.getByRole('button', { name: 'Quit and Show All Windows' })).toBeVisible()
+})
+
+test('fades instead of walking when motion is reduced', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page)
+  await page.getByRole('button', { name: 'Enter Game', exact: true }).click()
+  await phase(page, 'away')
+})
+
+test('long names and notes stay inside their place', async ({ page }) => {
+  const long = 'Averyveryverylongroomname'
+  await open(page, `?name=${long}&note=${'Antidisestablishmentarianism '.repeat(8)}`)
+  const door = (await page.locator('[data-door="1"]').boundingBox())!
+  const paper = (await page.getByText(/^Antidis/).boundingBox())!
+  expect(paper.x).toBeGreaterThan(door.x)
+  expect(paper.x + paper.width).toBeLessThan(door.x + door.width)
+  expect(paper.y + paper.height).toBeLessThan(door.y + door.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280)
+})
+
+for (const colorScheme of ['dark', 'light'] as const)
+  test(`has no accessibility problems, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    await open(page, '?note=Hello')
+    const check = async (where: string) => {
+      await page.waitForTimeout(300)
+      const { violations } = await new AxeBuilder({ page }).analyze()
+      expect(violations.map((v) => `${where}: ${v.id} ${v.nodes[0].target}`)).toEqual([])
+    }
+    await check('hall')
+    await page.getByRole('button', { name: 'Arrange It' }).click()
+    await check('room')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await check('settings')
+  })

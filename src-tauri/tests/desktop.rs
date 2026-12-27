@@ -1,0 +1,168 @@
+//! Moves real windows, so it only runs where nobody is working: set ROOMS_DESKTOP_TESTS=1, as CI does.
+use rooms_lib::{core::Core, desk, model::{Book, Hidden}};
+use std::{
+    io::{BufRead, BufReader},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+use windows::Win32::{Foundation::{HWND, RECT}, UI::WindowsAndMessaging::*};
+
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+fn allowed() -> bool {
+    std::env::var("ROOMS_DESKTOP_TESTS").is_ok()
+}
+fn example(name: &str) -> PathBuf {
+    let mut p = std::env::current_exe().unwrap();
+    p.pop();
+    p.pop();
+    p.join("examples").join(format!("{name}.exe"))
+}
+struct Panes(Child, Vec<isize>);
+impl Panes {
+    fn open(args: &[&str], count: usize) -> Panes {
+        let mut c = Command::new(example("panes")).args(args).stdout(Stdio::piped()).spawn().unwrap();
+        let lines = BufReader::new(c.stdout.take().unwrap()).lines();
+        let list = lines.take(count).map(|l| l.unwrap().trim().parse().unwrap()).collect();
+        sleep(Duration::from_millis(400));
+        Panes(c, list)
+    }
+    fn look(&self) -> Vec<(bool, bool, bool, [i32; 4])> {
+        self.1.iter().map(|&h| unsafe {
+            let h = HWND(h as *mut _);
+            let mut r = RECT::default();
+            let _ = GetWindowRect(h, &mut r);
+            (IsWindowVisible(h).as_bool(), IsIconic(h).as_bool(), IsZoomed(h).as_bool(), [r.left, r.top, r.right, r.bottom])
+        }).collect()
+    }
+    fn mine(&self, list: Vec<Hidden>) -> Vec<Hidden> {
+        list.into_iter().filter(|w| w.pid == self.0.id()).collect()
+    }
+    fn shown(&self) -> usize {
+        self.look().iter().filter(|l| l.0).count()
+    }
+}
+impl Drop for Panes {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+fn until(what: &str, seconds: u64, done: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while !done() {
+        assert!(Instant::now() < end, "{what}");
+        sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn a_room_comes_back_exactly_as_it_was() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    let before = p.look();
+    let order: Vec<_> = p.mine(desk::open_windows("work", &[])).into_iter().map(|w| w.title).collect();
+    assert_eq!(p.shown(), 5);
+    assert_eq!(order.len(), 5, "{order:?}");
+
+    assert_eq!(core.enter("game", Some("back soon".into())).unwrap(), Vec::<String>::new());
+    assert_eq!(p.shown(), 0);
+    let book = Book::open(&dir.path().join("rooms.json"));
+    assert_eq!((book.current.as_str(), p.mine(book.hidden.clone()).len()), ("game", 5));
+    assert_eq!(book.room("work").unwrap().note, "back soon");
+
+    let away = Panes::open(&[], 5);
+    core.enter("work", None).unwrap();
+    assert_eq!(away.shown(), 0, "what was opened in Game stays in Game");
+    assert_eq!(p.look(), before, "same place, size, minimised and maximised");
+    let after: Vec<_> = p.mine(desk::open_windows("work", &[])).into_iter().map(|w| w.title).collect();
+    assert_eq!(after, order, "same order from front to back");
+
+    core.close();
+    assert_eq!((p.shown(), away.shown()), (5, 5), "quitting leaves nothing hidden");
+    assert!(Book::open(&dir.path().join("rooms.json")).hidden.is_empty());
+}
+
+#[test]
+fn ten_quick_trips_lose_nothing() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    let before = p.look();
+    for _ in 0..10 {
+        core.enter("game", None).unwrap();
+        core.enter("work", None).unwrap();
+    }
+    assert_eq!(p.look(), before);
+    core.close();
+}
+
+#[test]
+fn windows_come_back_when_rooms_is_killed() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = Command::new(example("crash")).env("ROOMS_DATA", dir.path()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(c.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), "hidden");
+    assert_eq!(p.shown(), 0);
+    c.kill().unwrap();
+    until("the guard brought nothing back", 5, || p.shown() == 5);
+}
+
+#[test]
+fn windows_come_back_on_the_next_start_if_even_the_guard_died() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    Core::new(dir.path().into()).enter("game", None).unwrap();
+    assert_eq!(p.shown(), 0);
+    Core::new(dir.path().into());
+    assert_eq!(p.shown(), 5);
+}
+
+#[test]
+fn a_frozen_program_is_named_and_never_vanishes_later() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&["frozen"], 1);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    let start = Instant::now();
+    let stuck = core.enter("game", None).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    assert_eq!(stuck.len(), 1, "{stuck:?}");
+    sleep(Duration::from_secs(5)); // it has woken up by now
+    assert_eq!(p.shown(), 1);
+    core.close();
+}
+
+#[test]
+fn a_shutdown_shows_everything_and_remembers_the_rooms() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let p = Panes::open(&[], 5);
+        let core = Core::new(dir.path().into());
+        core.enter("game", None).unwrap();
+        core.rest();
+        assert_eq!(p.shown(), 5);
+    }
+    sleep(Duration::from_millis(300));
+    Core::new(dir.path().into());
+    let book = Book::open(&dir.path().join("rooms.json"));
+    assert!(book.hidden.is_empty() && !book.resting);
+    let before = &book.room("work").unwrap().before;
+    assert!(before.iter().any(|a| a.path.ends_with("panes.exe")), "{before:?}");
+}

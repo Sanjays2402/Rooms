@@ -1,0 +1,288 @@
+pub mod core;
+pub mod desk;
+pub mod model;
+pub mod sound;
+mod wall;
+
+use core::{Core, State};
+use model::{Room, Settings};
+use std::{
+    os::windows::process::CommandExt,
+    path::PathBuf,
+    sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex, OnceLock},
+    thread,
+    time::Duration,
+};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    System::{LibraryLoader::GetModuleHandleW, Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE}},
+    UI::WindowsAndMessaging::*,
+};
+
+struct App {
+    core: Arc<Core>,
+    taken: Mutex<Vec<String>>,
+    /// Someone asked for the hallway before its page had loaded.
+    waiting: Mutex<Option<Option<String>>>,
+    ready: Mutex<bool>,
+    /// Counts signs of life from the page, so a page that has died can't leave an invisible sheet over the screen.
+    pulse: AtomicU64,
+}
+type Reply<T> = Result<T, String>;
+
+async fn work<T: Send + 'static>(app: &AppHandle, run: impl FnOnce(&App) -> T + Send + 'static) -> Reply<T> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        a.pulse.fetch_add(1, Ordering::Relaxed);
+        run(&a)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+fn view(a: &App) -> State {
+    a.core.state(a.taken.lock().unwrap().clone())
+}
+
+#[derive(serde::Serialize)]
+struct Arrival {
+    state: State,
+    stuck: Vec<String>,
+}
+
+#[tauri::command]
+async fn state(app: AppHandle) -> Reply<State> {
+    work(&app, view).await
+}
+#[tauri::command]
+async fn enter(app: AppHandle, id: String, note: Option<String>) -> Reply<Arrival> {
+    work(&app, move |a| a.core.enter(&id, note).map(|stuck| Arrival { state: view(a), stuck })).await?
+}
+#[tauri::command]
+async fn save_room(app: AppHandle, room: Room) -> Reply<State> {
+    work(&app, move |a| a.core.save_room(room).map(|_| view(a))).await?
+}
+#[tauri::command]
+async fn save_wall(app: AppHandle, id: String, png: Vec<u8>) -> Reply<()> {
+    work(&app, move |a| a.core.save_wall(&id, &png)).await?
+}
+#[tauri::command]
+async fn save_settings(app: AppHandle, settings: Settings) -> Reply<State> {
+    let auto = app.autolaunch();
+    if auto.is_enabled().unwrap_or(false) != settings.autostart {
+        if settings.autostart { auto.enable() } else { auto.disable() }.map_err(|e| e.to_string())?;
+    }
+    work(&app, move |a| a.core.save_settings(settings).map(|_| view(a))).await?
+}
+#[tauri::command]
+async fn reopen(app: AppHandle) -> Reply<State> {
+    work(&app, |a| a.core.reopen().map(|_| view(a))).await?
+}
+#[tauri::command]
+async fn bring_back(app: AppHandle) -> Reply<State> {
+    work(&app, |a| a.core.bring_back().map(|_| view(a))).await?
+}
+#[tauri::command]
+async fn gone(app: AppHandle) -> Reply<()> {
+    if let Some(w) = app.get_webview_window("hall") {
+        let _ = w.hide();
+    }
+    work(&app, |a| a.core.focus_front()).await
+}
+#[tauri::command]
+async fn quit(app: AppHandle) -> Reply<()> {
+    leave_for_good(&app);
+    Ok(())
+}
+#[tauri::command]
+fn ready(app: AppHandle) {
+    let a = app.state::<App>();
+    *a.ready.lock().unwrap() = true;
+    let waiting = a.waiting.lock().unwrap().take();
+    if let Some(to) = waiting {
+        call(&app, to);
+    }
+}
+
+fn leave_for_good(app: &AppHandle) {
+    app.state::<App>().core.close();
+    app.exit(0);
+}
+
+/// Lays the hallway over the screen the mouse is on. `to` walks straight into a room.
+fn call(app: &AppHandle, to: Option<String>) {
+    let a = app.state::<App>();
+    if !*a.ready.lock().unwrap() {
+        *a.waiting.lock().unwrap() = Some(to);
+        return;
+    }
+    let Some(w) = app.get_webview_window("hall") else { return };
+    if !w.is_visible().unwrap_or(false) {
+        let screen = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or(app.primary_monitor().ok().flatten());
+        if let Some(m) = screen {
+            let (p, s) = (m.position(), m.size());
+            let _ = w.set_position(PhysicalPosition::new(p.x, p.y));
+            let _ = w.set_size(PhysicalSize::new(s.width, s.height));
+        }
+        let _ = w.show();
+    }
+    let _ = w.set_focus();
+    let before = a.pulse.load(Ordering::Relaxed);
+    let _ = w.emit("call", to);
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(4));
+        if app.state::<App>().pulse.load(Ordering::Relaxed) == before {
+            let _ = w.hide();
+            let _ = w.eval("location.reload()");
+        }
+    });
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::with_items(app, &[&item("hall", "Step into the Hall")?, &item("back", "Bring Every Window Back")?, &PredefinedMenuItem::separator(app)?, &item("quit", "Quit Rooms")?])?;
+    let mut t = TrayIconBuilder::with_id("main")
+        .tooltip("Rooms")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "hall" => call(app, None),
+            "back" => {
+                let core = app.state::<App>().core.clone();
+                thread::spawn(move || core.bring_back());
+            }
+            "quit" => leave_for_good(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|t, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                call(t.app_handle(), None);
+            }
+        });
+    if let Some(i) = app.default_window_icon() {
+        t = t.icon(i.clone());
+    }
+    t.build(app)?;
+    Ok(())
+}
+
+fn keys(app: &AppHandle) {
+    let ids = ["work", "game"];
+    let wanted = [("Ctrl+Alt+R", None), ("Ctrl+Alt+1", Some(ids[0])), ("Ctrl+Alt+2", Some(ids[1]))];
+    let taken = wanted.into_iter().filter(|(k, to)| {
+        let to = to.map(String::from);
+        let on = app.global_shortcut().on_shortcut(*k, move |app, _, e| {
+            if e.state == ShortcutState::Pressed {
+                call(app, to.clone());
+            }
+        });
+        on.is_err()
+    });
+    *app.state::<App>().taken.lock().unwrap() = taken.map(|(k, _)| k.to_string()).collect();
+}
+
+static CORE: OnceLock<Arc<Core>> = OnceLock::new();
+/// Only a real, if invisible, window is told that Windows is shutting down.
+fn watch_shutdown(core: Arc<Core>) {
+    unsafe extern "system" fn hear(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        match m {
+            WM_QUERYENDSESSION => {
+                if let Some(c) = CORE.get() {
+                    c.rest();
+                }
+                LRESULT(1)
+            }
+            WM_ENDSESSION if w.0 == 0 => {
+                if let Some(c) = CORE.get() {
+                    c.stay();
+                }
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(h, m, w, l),
+        }
+    }
+    let _ = CORE.set(core);
+    thread::spawn(|| unsafe {
+        let class = windows::core::w!("RoomsShutdown");
+        let Ok(me) = GetModuleHandleW(None) else { return };
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(hear), hInstance: me.into(), lpszClassName: class, ..Default::default() });
+        if CreateWindowExW(WS_EX_TOOLWINDOW, class, class, WS_POPUP, 0, 0, 0, 0, None, None, Some(me.into()), None).is_err() {
+            return;
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            DispatchMessageW(&m);
+        }
+    });
+}
+
+fn folder() -> PathBuf {
+    std::env::var_os("ROOMS_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("app.rooms.desktop"))
+}
+/// Starts the second process that brings windows back if this one is killed.
+pub fn start_guard() {
+    const NO_WINDOW: u32 = 0x0800_0000;
+    const OWN_JOB: u32 = 0x0100_0000;
+    let Ok(me) = std::env::current_exe() else { return };
+    let go = |flags| std::process::Command::new(&me).args(["--guard", &std::process::id().to_string()]).creation_flags(flags).spawn();
+    if go(NO_WINDOW | OWN_JOB).is_err() {
+        let _ = go(NO_WINDOW);
+    }
+}
+/// True when this process was started as the guard, and has finished its work.
+pub fn ran_as_guard() -> bool {
+    let mut args = std::env::args().skip_while(|a| a != "--guard").skip(1);
+    let Some(pid) = args.next().and_then(|p| p.parse().ok()) else { return false };
+    core::guard(&folder(), || unsafe {
+        if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(p, INFINITE);
+        }
+    });
+    true
+}
+
+pub fn run() {
+    if ran_as_guard() {
+        return;
+    }
+    tauri::Builder::default()
+        // Must be first: opening Rooms again steps into the hall instead of starting a second copy.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| call(app, None)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![state, enter, save_room, save_wall, save_settings, reopen, bring_back, gone, quit, ready])
+        .setup(|app| {
+            let folder = folder();
+            std::fs::create_dir_all(&folder)?;
+            let core = Arc::new(Core::new(folder));
+            start_guard();
+            watch_shutdown(core.clone());
+            let quiet = std::env::args().any(|a| a == "--quiet");
+            app.manage(App { core, taken: Mutex::default(), waiting: Mutex::new((!quiet).then_some(None)), ready: Mutex::default(), pulse: AtomicU64::new(0) });
+            WebviewWindowBuilder::new(app, "hall", WebviewUrl::default())
+                .title("Rooms")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .build()?;
+            tray(app.handle())?;
+            keys(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Rooms could not start")
+        .run(|_, _| {});
+}

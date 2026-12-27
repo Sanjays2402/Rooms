@@ -1,0 +1,55 @@
+/** One window waiting in a room. */
+export interface Pane {
+  id: string
+  title: string
+  app: string
+  icon: string | null // a data: address
+}
+export interface LaunchApp {
+  path: string
+  name: string
+}
+export type Wall = 'keep' | 'light' | 'picture'
+export interface Room {
+  id: string
+  name: string
+  light: LightName
+  wall: Wall
+  picture: string | null
+  volume: number | null // null leaves the volume alone
+  output: string | null // a sound device, or null to leave it alone
+  opens: LaunchApp[]
+  note: string
+  panes: Pane[]
+  /** Apps that were here before the computer restarted, and can be opened again. */
+  before: LaunchApp[]
+}
+export interface Settings {
+  walk: boolean
+  hush: boolean
+  autostart: boolean
+  everywhere: LaunchApp[]
+}
+export interface State {
+  current: string
+  rooms: Room[]
+  outputs: { id: string; name: string }[]
+  settings: Settings
+  /** Keys that another program already uses. */
+  taken: string[]
+}
+/** What happened on the way in. Windows that couldn't be moved are named, never silently left. */
+export interface Arrival {
+  state: State
+  stuck: string[]
+}
+
+export const LIGHTS = {
+  daybreak: { name: 'Daybreak', top: '#8dbbff', low: '#ffd09a', power: [1.5, 1.9] },
+  ember: { name: 'Ember', top: '#ff2410', low: '#ff7f3a', power: [1.7, 1.9] },
+  reef: { name: 'Reef', top: '#0f8fd6', low: '#4fe3c1', power: [1.7, 1.5] },
+  moss: { name: 'Moss', top: '#3f9b4d', low: '#e2e36a', power: [1.7, 1.5] },
+  rose: { name: 'Rose', top: '#ff6f91', low: '#ffc6a8', power: [1.5, 1.7] },
+  moon: { name: 'Moon', top: '#b9c6e6', low: '#f3efe6', power: [1.3, 1.3] },
+} as const satisfies Record<string, { name: string; top: string; low: string; power: [number, number] }>
+export type LightName = keyof typeof LIGHTS

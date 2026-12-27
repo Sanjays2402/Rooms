@@ -1,0 +1,6 @@
+dist
+src-tauri
+package-lock.json
+shots
+*.md
+*.yml

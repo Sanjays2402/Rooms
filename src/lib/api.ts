@@ -1,0 +1,68 @@
+import type { Arrival, LaunchApp, Room, Settings, State } from './types'
+
+/** Everything the hallway asks of the computer. The browser preview answers with a made-up desk. */
+export interface Api {
+  state(): Promise<State>
+  /** Puts away one room's windows and brings back the other's. */
+  enter(id: string, note: string | null): Promise<Arrival>
+  saveRoom(
+    room: Pick<Room, 'id' | 'name' | 'light' | 'wall' | 'picture' | 'volume' | 'output' | 'opens' | 'note'>,
+  ): Promise<State>
+  saveSettings(settings: Settings): Promise<State>
+  /** Opens again what was in this room before a restart. Other rooms do it by themselves when you walk in. */
+  reopen(): Promise<State>
+  /** Every hidden window comes back at once, whatever room it is in. */
+  bringBack(): Promise<State>
+  /** The room's light, painted as a wallpaper. */
+  saveWall(id: string, png: Uint8Array): Promise<void>
+  pickPicture(): Promise<string | null>
+  pickApp(): Promise<LaunchApp | null>
+  /** The hallway has faded out and its window can go. */
+  gone(): Promise<void>
+  quit(): Promise<void>
+  /** The key was pressed: step out into the hall, or walk straight to a room. */
+  onCall(run: (to: string | null) => void): void
+}
+
+async function desktop(): Promise<Api> {
+  const [{ invoke }, { listen }, dialog] = await Promise.all([
+    import('@tauri-apps/api/core'),
+    import('@tauri-apps/api/event'),
+    import('@tauri-apps/plugin-dialog'),
+  ])
+  return {
+    state: () => invoke('state'),
+    enter: (id, note) => invoke('enter', { id, note }),
+    saveRoom: (room) => invoke('save_room', { room }),
+    saveSettings: (settings) => invoke('save_settings', { settings }),
+    reopen: () => invoke('reopen'),
+    bringBack: () => invoke('bring_back'),
+    saveWall: (id, png) => invoke('save_wall', { id, png: [...png] }),
+    pickPicture: () =>
+      dialog.open({
+        title: 'Choose a wallpaper',
+        filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'bmp'] }],
+      }),
+    async pickApp() {
+      const path = await dialog.open({
+        title: 'Choose an app',
+        filters: [{ name: 'Apps', extensions: ['exe', 'lnk'] }],
+      })
+      return path
+        ? {
+            path,
+            name: path
+              .split(/[\\/]/)
+              .at(-1)!
+              .replace(/\.(exe|lnk)$/i, ''),
+          }
+        : null
+    },
+    gone: () => invoke('gone'),
+    quit: () => invoke('quit'),
+    onCall: (run) => void listen<string | null>('call', (e) => run(e.payload)).then(() => invoke('ready')),
+  }
+}
+
+export const api: Promise<Api> =
+  '__TAURI_INTERNALS__' in window ? desktop() : import('./preview').then((m) => m.preview())

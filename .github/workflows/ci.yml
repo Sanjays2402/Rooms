@@ -3,7 +3,6 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: 'ci-${{ github.ref }}', cancel-in-progress: false }
 jobs:
   web:
     runs-on: ubuntu-latest
@@ -24,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, cache-on-failure: true }
       - run: New-Item -ItemType Directory dist -Force; Set-Content dist/index.html '<!doctype html>'
       # These hide and show real windows, so they never run on a computer someone is using.
       - run: cargo test --locked
@@ -38,7 +37,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - uses: swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, cache-on-failure: true }
       - run: npm ci
       - run: npm run app:build
       - run: cargo build --release --example panes

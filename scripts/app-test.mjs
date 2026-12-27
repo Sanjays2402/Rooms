@@ -38,10 +38,31 @@ const app = spawn(`${release}/rooms.exe`, {
   },
   stdio: 'inherit',
 })
-let browser
-for (let i = 0; !browser && i < 60; i++) {
+let ended = null
+app.on('exit', (code) => (ended = code))
+let browser,
+  why = ''
+for (let i = 0; !browser && i < 40; i++) {
   await wait(500)
-  browser = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null)
+  browser = await chromium
+    .connectOverCDP('http://127.0.0.1:9333', { timeout: 5000 })
+    .catch((e) => void (why = e.message))
+}
+if (!browser) {
+  check('the app can be reached', false, why)
+  console.log('     exit code:', ended)
+  console.log(
+    ps(
+      `Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'rooms|webview' } | ForEach-Object { "$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" | ForEach-Object { $_.Substring(0, [math]::Min(300, $_.Length)) } }`,
+    ),
+  )
+  console.log(
+    ps(
+      `Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'rooms' } | Select-Object -First 3 | ForEach-Object Message`,
+    ),
+  )
+  photo('app-0-no-answer')
+  process.exit()
 }
 const page = browser.contexts()[0].pages()[0]
 page.on('pageerror', (e) => check('no errors on the page', false, e.message))

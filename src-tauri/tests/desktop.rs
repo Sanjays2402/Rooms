@@ -183,7 +183,8 @@ fn a_frozen_program_is_named_and_never_vanishes_later() {
     let start = Instant::now();
     let stuck = core.enter("game", None, &[]).unwrap();
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
-    assert_eq!(stuck.len(), 1, "{stuck:?}");
+    // Named after this project, because the stand-in is built from it.
+    assert_eq!(stuck.iter().filter(|s| *s == "Rooms").count(), 1, "{stuck:?}");
     sleep(Duration::from_secs(5)); // it has woken up by now
     assert_eq!(p.shown(), 1);
     core.close();

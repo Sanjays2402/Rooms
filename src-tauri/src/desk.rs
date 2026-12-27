@@ -157,7 +157,7 @@ pub fn open_windows(room: &str, everywhere: &[LaunchApp]) -> Vec<Hidden> {
         })
         .collect();
     seen.into_iter()
-        .filter(|(h, _, main)| *main || mains.contains(&(unsafe { GetAncestor(*h, GA_ROOTOWNER) }.0 as isize)))
+        .filter(|(h, _, main)| *main || mains.contains(&(owner(*h).0 as isize)))
         .filter_map(|(h, title, main)| {
             let pid = pid_of(h);
             let (exe, started) = process(pid)?;
@@ -174,7 +174,17 @@ pub fn open_windows(room: &str, everywhere: &[LaunchApp]) -> Vec<Hidden> {
 
 /// The window a dialog belongs to, or the window itself.
 pub fn root(w: &Hidden) -> isize {
-    unsafe { GetAncestor(handle(w.hwnd), GA_ROOTOWNER) }.0 as isize
+    owner(handle(w.hwnd)).0 as isize
+}
+/// Follows a dialog back to the window that opened it. Windows' own GA_ROOTOWNER misses dialogs that aren't pop-ups.
+fn owner(mut h: HWND) -> HWND {
+    for _ in 0..16 {
+        match unsafe { GetWindow(h, GW_OWNER) } {
+            Ok(o) if !o.is_invalid() => h = o,
+            _ => break,
+        }
+    }
+    h
 }
 pub fn alive(w: &Hidden) -> bool {
     let same = unsafe { IsWindow(Some(handle(w.hwnd))).as_bool() && pid_of(handle(w.hwnd)) == w.pid };
@@ -184,7 +194,7 @@ pub fn visible(w: &Hidden) -> bool {
     unsafe { IsWindowVisible(handle(w.hwnd)).as_bool() }
 }
 fn settle(list: &[Hidden], done: impl Fn(&Hidden) -> bool) -> Vec<Hidden> {
-    let end = Instant::now() + Duration::from_millis(500);
+    let end = Instant::now() + Duration::from_millis(900);
     loop {
         let left: Vec<_> = list.iter().filter(|w| alive(w) && !done(w)).cloned().collect();
         if left.is_empty() || Instant::now() > end {

@@ -82,7 +82,7 @@ Rooms.exe --back
 ## Good to know
 
 - **Nothing is ever closed.** Rooms only hides windows. If it stops unexpectedly, it's built to bring them all back.
-- **It sleeps while you play or work.** The hallway only wakes when you ask for it.
+- **It gets out of the way while you play or work.** The hallway closes completely once you're in a room, and opens again when you ask.
 - **Everything stays on your computer.** There's no account, and nothing is sent anywhere.
 - **Music or chat can stay with you.** Choose apps that are in every room.
 - **Some windows can't be put away,** such as apps running as administrator. Rooms tells you which ones stayed.

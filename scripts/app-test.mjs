@@ -158,7 +158,7 @@ check(
 )
 check('and nothing is left written down', book().hidden.length === 0)
 
-// Sleeping in a room, and waking again. Start in Work, where the windows are now on screen.
+// Closing in a room, and opening again. Start in Work, where the windows are now on screen.
 writeFileSync(join(data, 'rooms.json'), JSON.stringify({ ...book(), current: 'work' }))
 const calm = start('pipe')
 let said = ''
@@ -175,21 +175,22 @@ $by | ConvertTo-Json -Compress`),
 const awake = await memory()
 await type('{ESC}')
 await wait(12_000)
-const asleep = await memory()
-console.log(`     memory in the hallway: ${JSON.stringify(awake)}`)
-console.log(`     memory in a room:      ${JSON.stringify(asleep)}`)
-console.log(`     ${said.trim().split('\n').join('\n     ')}`)
-check('WebView2 put the page to sleep', said.includes('page asleep: true'))
+const away = await memory()
+const total = (m) => Math.round(Object.values(m).reduce((a, b) => a + b, 0) * 10) / 10
+console.log(`     memory in the hallway: ${total(awake)} MB ${JSON.stringify(awake)}`)
+console.log(`     memory in a room:      ${total(away)} MB ${JSON.stringify(away)}`)
 check(
-  'and it holds less of it',
-  asleep.renderer < awake.renderer,
-  `(${awake.renderer} to ${asleep.renderer} MB)`,
+  'the hallway is closed while you are in a room',
+  !away.renderer && !away.browser && !away['gpu-process'],
+  JSON.stringify(away),
 )
+check('and Rooms holds far less', total(away) < total(awake) * 0.3, `(${total(awake)} to ${total(away)} MB)`)
 await again()
 await hallway()
+console.log(`     ${said.trim().split('\n').join('\n     ')}`)
 await photo('app-6-awake-again')
 await type('2')
-check('wakes up and still works', await arrives('game', 0), await where())
+check('a new hallway opens and works', await arrives('game', 0), await where())
 
 // A game starts, and later ends. Nobody touches Rooms.
 await again()

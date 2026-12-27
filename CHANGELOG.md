@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The hallway now closes completely while you're in a room, so Rooms uses far less memory. Opening it again takes a moment longer.
+
+## Unreleased
+
 ## 0.1.0 - 2026-12-27
 
 The first version.

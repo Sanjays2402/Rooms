@@ -12,12 +12,12 @@ use std::{
     path::PathBuf,
     sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex, OnceLock},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -30,12 +30,26 @@ use windows::Win32::{
 struct App {
     core: Arc<Core>,
     taken: Mutex<Vec<String>>,
-    /// Someone asked for the hallway before its page had loaded.
-    waiting: Mutex<Option<Option<String>>>,
-    ready: Mutex<bool>,
+    page: Mutex<Page>,
+    /// Held while the hallway is opened or closed, so the two can't cross. The main thread never takes it, because
+    /// whoever holds it may be waiting on the main thread.
+    door: Mutex<()>,
+    /// Counts the times the hallway was asked for, so a visit that started meanwhile isn't closed.
+    visit: AtomicU64,
     /// Counts signs of life from the page, so a page that has died can't leave an invisible sheet over the screen.
     pulse: AtomicU64,
 }
+/// The hallway's page, which only exists while you are in the hall or have only just left it.
+#[derive(Default)]
+struct Page {
+    ready: bool,
+    /// Someone asked for the hallway before its page had loaded.
+    waiting: Option<Option<String>>,
+    /// When the page now loading was asked for.
+    asked: Option<Instant>,
+}
+/// How long the hallway stays after you leave, in case you turn straight round.
+const AWAY: Duration = Duration::from_secs(3);
 type Reply<T> = Result<T, String>;
 
 async fn work<T: Send + 'static>(app: &AppHandle, run: impl FnOnce(&App) -> T + Send + 'static) -> Reply<T> {
@@ -108,7 +122,7 @@ async fn gone(app: AppHandle) -> Reply<()> {
     if let Some(w) = app.get_webview_window("hall") {
         let _ = w.hide();
     }
-    doze_soon(&app);
+    close_soon(&app);
     work(&app, |a| a.core.focus_front()).await
 }
 #[tauri::command]
@@ -118,12 +132,15 @@ async fn quit(app: AppHandle) -> Reply<()> {
 }
 #[tauri::command]
 fn ready(app: AppHandle) {
-    let a = app.state::<App>();
-    *a.ready.lock().unwrap() = true;
-    let waiting = a.waiting.lock().unwrap().take();
+    let waiting = {
+        let a = app.state::<App>();
+        let mut page = a.page.lock().unwrap();
+        page.ready = true;
+        page.waiting.take()
+    };
     match waiting {
         Some(to) => call(&app, to),
-        None => doze_soon(&app), // started quietly with Windows
+        None => close_soon(&app),
     }
 }
 
@@ -132,53 +149,81 @@ fn leave_for_good(app: &AppHandle) {
     app.exit(0);
 }
 
-/// Puts the page to sleep, or wakes it. Asleep, it stops its timers and animations and gives its memory back.
-/// WebView2 only sleeps a page whose controller is hidden, and says so when it can't. Only one of the two ways to
-/// save memory is used: mixing them isn't advised.
-fn doze(w: &WebviewWindow, asleep: bool) {
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, TrySuspendCompletedHandler};
-    use windows::core::Interface;
-    let _ = w.with_webview(move |v| unsafe {
-        let c = v.controller();
-        let Ok(page) = c.CoreWebView2() else { return };
-        let Ok(p) = page.cast::<ICoreWebView2_3>() else { return };
-        if asleep {
-            let _ = c.SetIsVisible(false);
-            // WebView2 may refuse, so say what happened. The app test reads this.
-            let done = TrySuspendCompletedHandler::create(Box::new(|result, asleep| {
-                eprintln!("rooms: page asleep: {asleep} {result:?}");
-                Ok(())
-            }));
-            if let Err(e) = p.TrySuspend(&done) {
-                eprintln!("rooms: page asleep: false {e}");
-            }
-        } else {
-            let _ = p.Resume();
-            let _ = c.SetIsVisible(true);
+/// Closes the hallway and everything that draws it. Only call this while holding `door`.
+fn close(app: &AppHandle, w: &WebviewWindow) {
+    *app.state::<App>().page.lock().unwrap() = Page::default();
+    let _ = w.destroy();
+    // A new one can't be made until this one is really gone.
+    for _ in 0..200 {
+        if app.get_webview_window("hall").is_none() {
+            break;
         }
-    });
+        thread::sleep(Duration::from_millis(10));
+    }
 }
-/// Waits a moment first, in case you turn straight round.
-fn doze_soon(app: &AppHandle) {
+/// Once you are in a room, the hallway is closed, so a game has its memory. It is made again when you ask for it.
+fn close_soon(app: &AppHandle) {
     let app = app.clone();
+    let visit = app.state::<App>().visit.load(Ordering::Relaxed);
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(1500));
+        thread::sleep(AWAY);
+        let a = app.state::<App>();
+        let _door = a.door.lock().unwrap();
+        if a.visit.load(Ordering::Relaxed) != visit {
+            return;
+        }
         if let Some(w) = app.get_webview_window("hall") {
             if !w.is_visible().unwrap_or(true) {
-                doze(&w, true);
+                close(&app, &w);
             }
         }
     });
 }
+fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    WebviewWindowBuilder::new(app, "hall", WebviewUrl::default())
+        .title("Rooms")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()
+}
 
-/// Lays the hallway over the screen the mouse is on. `to` walks straight into a room.
+/// Lays the hallway over the screen the mouse is on. `to` walks straight into a room. Safe to call from anywhere:
+/// Windows can't make a window from inside another window's event, so the work has a thread of its own.
 fn call(app: &AppHandle, to: Option<String>) {
+    let app = app.clone();
+    thread::spawn(move || open(&app, to));
+}
+fn open(app: &AppHandle, to: Option<String>) {
     let a = app.state::<App>();
-    if !*a.ready.lock().unwrap() {
-        *a.waiting.lock().unwrap() = Some(to);
-        return;
-    }
-    let Some(w) = app.get_webview_window("hall") else { return };
+    let _door = a.door.lock().unwrap();
+    a.visit.fetch_add(1, Ordering::Relaxed);
+    let existing = app.get_webview_window("hall");
+    let w = {
+        let mut page = a.page.lock().unwrap();
+        match existing {
+            Some(w) if page.ready => w,
+            // Still loading: it will walk there once it says it is ready.
+            Some(_) => {
+                page.waiting = Some(to);
+                return;
+            }
+            None => {
+                let asked = Instant::now();
+                *page = Page { ready: false, waiting: Some(to), asked: Some(asked) };
+                drop(page);
+                match build(app) {
+                    Ok(_) => give_up_later(app, asked),
+                    Err(e) => eprintln!("rooms: the hallway could not be made: {e}"),
+                }
+                return;
+            }
+        }
+    };
     if !w.is_visible().unwrap_or(false) {
         let screen = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or(app.primary_monitor().ok().flatten());
         if let Some(m) = screen {
@@ -186,18 +231,42 @@ fn call(app: &AppHandle, to: Option<String>) {
             let _ = w.set_position(PhysicalPosition::new(p.x, p.y));
             let _ = w.set_size(PhysicalSize::new(s.width, s.height));
         }
-        doze(&w, false);
         let _ = w.show();
     }
     let _ = w.set_focus();
+    if let Some(asked) = a.page.lock().unwrap().asked.take() {
+        eprintln!("rooms: hallway opened in {} ms", asked.elapsed().as_millis());
+    }
     let before = a.pulse.load(Ordering::Relaxed);
     let _ = w.emit("call", to);
     let app = app.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_secs(4));
-        if app.state::<App>().pulse.load(Ordering::Relaxed) == before {
-            let _ = w.hide();
-            let _ = w.eval("location.reload()");
+        let a = app.state::<App>();
+        let _door = a.door.lock().unwrap();
+        if a.pulse.load(Ordering::Relaxed) == before {
+            if let Some(w) = app.get_webview_window("hall") {
+                let _ = w.hide();
+                close(&app, &w);
+            }
+        }
+    });
+}
+/// A page that never loads is thrown away, so the next time starts afresh.
+fn give_up_later(app: &AppHandle, asked: Instant) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(20));
+        let a = app.state::<App>();
+        let _door = a.door.lock().unwrap();
+        let stuck = {
+            let page = a.page.lock().unwrap();
+            !page.ready && page.asked == Some(asked)
+        };
+        if stuck {
+            if let Some(w) = app.get_webview_window("hall") {
+                close(&app, &w);
+            }
         }
     });
 }
@@ -455,17 +524,10 @@ pub fn run() {
                     }
                 }
             };
-            app.manage(App { core, taken: Mutex::default(), waiting: Mutex::new(opening), ready: Mutex::default(), pulse: AtomicU64::new(0) });
-            WebviewWindowBuilder::new(app, "hall", WebviewUrl::default())
-                .title("Rooms")
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .resizable(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .visible(false)
-                .build()?;
+            app.manage(App { core, taken: Mutex::default(), page: Mutex::default(), door: Mutex::default(), visit: AtomicU64::new(0), pulse: AtomicU64::new(0) });
+            if let Some(to) = opening {
+                call(app.handle(), to);
+            }
             tray(app.handle())?;
             keys(app.handle());
             let _ = APP.set(app.handle().clone());
@@ -473,7 +535,12 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("Rooms could not start")
-        .run(|_, _| {});
+        .run(|_, event| {
+            // Closing the hallway isn't quitting. Only Quit, which gives an exit code, ends Rooms.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]

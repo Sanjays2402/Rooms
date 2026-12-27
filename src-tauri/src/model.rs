@@ -90,6 +90,36 @@ impl Book {
         self.rooms.iter_mut().find(|r| r.id == id)
     }
 
+    /// Moves a room one door to the left (-1) or right (+1). Its key follows the door, because keys are looked up by
+    /// place. Says whether anything moved.
+    pub fn shift_room(&mut self, id: &str, by: i32) -> bool {
+        let Some(at) = self.rooms.iter().position(|r| r.id == id) else { return false };
+        let to = match by.signum() {
+            -1 => match at.checked_sub(1) {
+                Some(t) => t,
+                None => return false,
+            },
+            1 => at + 1,
+            _ => return false,
+        };
+        if to >= self.rooms.len() {
+            return false;
+        }
+        let room = self.rooms.remove(at);
+        self.rooms.insert(to, room);
+        true
+    }
+
+    /// The room a person means by an id or a name, in any case.
+    pub fn room_named(&self, name: &str) -> Option<String> {
+        let want = name.trim();
+        self.rooms
+            .iter()
+            .find(|r| r.id.eq_ignore_ascii_case(want))
+            .or_else(|| self.rooms.iter().find(|r| r.name.eq_ignore_ascii_case(want)))
+            .map(|r| r.id.clone())
+    }
+
     /// Reads the book. One that can't be read is set aside, never overwritten.
     pub fn open(path: &Path) -> Book {
         let Ok(text) = fs::read_to_string(path) else { return Book::default() };
@@ -171,6 +201,40 @@ mod tests {
         fs::write(&path, r#"{"current":"game","rooms":[{"id":"work","name":"Desk"},{"id":"game","name":"Game"}]}"#).unwrap();
         let b = Book::open(&path);
         assert_eq!((b.current.as_str(), b.rooms[0].name.as_str(), b.settings.walk), ("game", "Desk", true));
+    }
+
+    #[test]
+    fn a_door_moves_one_place_and_stops_at_the_end() {
+        let mut b = Book::default();
+        b.rooms.push(Room { id: "room-1".into(), name: "Movie".into(), ..Room::default() });
+        let ids = |b: &Book| b.rooms.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert!(b.shift_room("room-1", -1));
+        assert_eq!(ids(&b), ["work", "room-1", "game"]);
+        assert!(b.shift_room("room-1", -1));
+        assert_eq!(ids(&b), ["room-1", "work", "game"]);
+        // The first door has nowhere to go, and neither does the last.
+        assert!(!b.shift_room("room-1", -1));
+        assert!(!b.shift_room("game", 1));
+        assert!(!b.shift_room("nowhere", 1));
+        assert!(!b.shift_room("game", 0));
+        assert_eq!(ids(&b), ["room-1", "work", "game"]);
+        // Moving a door keeps what is in its room, and which room is open.
+        b.current = "work".into();
+        b.rooms[1].note = "still here".into();
+        assert!(b.shift_room("work", 1));
+        assert_eq!(ids(&b), ["room-1", "game", "work"]);
+        assert_eq!((b.current.as_str(), b.room("work").unwrap().note.as_str()), ("work", "still here"));
+    }
+
+    #[test]
+    fn a_room_is_found_by_id_or_name_in_any_case() {
+        let mut b = Book::default();
+        b.rooms.push(Room { id: "room-1".into(), name: "Movie".into(), ..Room::default() });
+        assert_eq!(b.room_named("WORK").as_deref(), Some("work"));
+        assert_eq!(b.room_named("  movie ").as_deref(), Some("room-1"));
+        assert_eq!(b.room_named("room-1").as_deref(), Some("room-1"));
+        assert_eq!(b.room_named("nowhere"), None);
+        assert_eq!(b.room_named(""), None);
     }
 
     #[test]

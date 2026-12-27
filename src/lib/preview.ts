@@ -109,6 +109,16 @@ export function preview(): Api {
     },
     addRoom: (name, light) =>
       edit({ rooms: [...state.rooms, blank(`room-${state.rooms.length + 1}`, name, light)] }),
+    moveRoom(id, by) {
+      const at = state.rooms.findIndex((r) => r.id === id),
+        to = at + by,
+        rooms = [...state.rooms]
+      if (at >= 0 && to >= 0 && to < rooms.length) {
+        const [room] = rooms.splice(at, 1)
+        rooms.splice(to, 0, room)
+      }
+      return edit({ rooms })
+    },
     removeRoom(id) {
       const gone = state.rooms.find((r) => r.id === id)!
       const rooms = state.rooms.filter((r) => r !== gone)

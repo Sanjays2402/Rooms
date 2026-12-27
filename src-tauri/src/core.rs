@@ -180,6 +180,21 @@ impl Core {
     pub fn room_at(&self, i: usize) -> Option<String> {
         self.book.lock().unwrap().rooms.get(i).map(|r| r.id.clone())
     }
+    /// The id of the room someone named by id or by name, in any case.
+    pub fn room_named(&self, name: &str) -> Option<String> {
+        self.book.lock().unwrap().room_named(name)
+    }
+    /// Moves a room one door to the left (-1) or right (+1). Nothing else changes; the room's key follows its door.
+    pub fn move_room(&self, id: &str, by: i32) -> Result<(), String> {
+        let mut b = self.book.lock().unwrap();
+        if b.room(id).is_none() {
+            return Err("That room doesn’t exist.".into());
+        }
+        if b.shift_room(id, by) {
+            self.save(&b)?;
+        }
+        Ok(())
+    }
     pub fn add_room(&self, name: &str, light: &str) -> Result<(), String> {
         let mut b = self.book.lock().unwrap();
         if b.rooms.len() >= MAX_ROOMS {

@@ -146,6 +146,33 @@ test('adds rooms until the hallway is full, and removes one', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Take Mail with you' })).toBeVisible() // its windows came here
 })
 
+test('moves a door along the hallway, and its key follows it', async ({ page }) => {
+  await open(page)
+  // The panel opens on the room next door, Game, which stands on the right.
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  const panel = page.getByRole('dialog', { name: 'Arrange Game' })
+  await expect(panel.getByRole('button', { name: 'Move Left' })).toBeEnabled()
+  await expect(panel.getByRole('button', { name: 'Move Right' })).toBeDisabled()
+  await panel.getByRole('button', { name: 'Move Left' }).click()
+  await expect(panel.getByRole('button', { name: 'Move Left' })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: 'Move Right' })).toBeEnabled()
+  await panel.getByRole('button', { name: 'Move Right' }).click()
+  await expect(panel.getByRole('button', { name: 'Move Right' })).toBeDisabled()
+  await panel.getByRole('button', { name: 'Move Left' }).click()
+  await expect(panel.getByRole('button', { name: 'Move Left' })).toBeDisabled()
+  // The panel still arranges the same room, now on the left.
+  await expect(panel).toContainText('Arrange Game')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('main section').first()).toHaveAttribute('aria-label', 'Game')
+  // Key 1 belongs to the first door, which is Game now.
+  await page.keyboard.press('1')
+  await phase(page, 'away')
+  await call(page, null)
+  await phase(page, 'hall')
+  await here(page, 'Game')
+  await expect(page.getByRole('region', { name: 'Work' })).toContainText('4 windows waiting')
+})
+
 test('brings everything back, and asks before quitting', async ({ page }) => {
   await open(page, '?taken')
   await page.getByRole('button', { name: 'Settings' }).click()

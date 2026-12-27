@@ -68,6 +68,10 @@ async fn enter(app: AppHandle, id: String, note: Option<String>, carry: Vec<Stri
     work(&app, move |a| a.core.enter(&id, note, &carry).map(|stuck| Arrival { state: view(a), stuck })).await?
 }
 #[tauri::command]
+async fn move_room(app: AppHandle, id: String, by: i32) -> Reply<State> {
+    work(&app, move |a| a.core.move_room(&id, by).map(|_| view(a))).await?
+}
+#[tauri::command]
 async fn add_room(app: AppHandle, name: String, light: String) -> Reply<State> {
     work(&app, move |a| a.core.add_room(&name, &light).map(|_| view(a))).await?
 }
@@ -190,6 +194,56 @@ fn call(app: &AppHandle, to: Option<String>) {
             let _ = w.eval("location.reload()");
         }
     });
+}
+
+/// What a command line asks Rooms to do. Opening it with nothing steps into the hallway.
+#[derive(Debug, PartialEq)]
+pub enum Ask {
+    Hall,
+    Back,
+    Room(String),
+}
+
+/// Reads the flags after the program's own name. `--room <name>` (or `--room=<name>`) walks straight to that room,
+/// `--back` brings every window back, and `--hall` or anything else steps into the hallway. The last one wins.
+pub fn ask(args: &[String]) -> Ask {
+    let mut want = Ask::Hall;
+    let mut rest = args.iter().skip(1);
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--hall" => want = Ask::Hall,
+            "--back" => want = Ask::Back,
+            "--room" => {
+                want = match rest.next().filter(|v| !v.starts_with("--")) {
+                    Some(v) => Ask::Room(v.clone()),
+                    None => Ask::Hall,
+                }
+            }
+            _ => {
+                if let Some(v) = a.strip_prefix("--room=") {
+                    want = if v.is_empty() { Ask::Hall } else { Ask::Room(v.to_string()) };
+                }
+            }
+        }
+    }
+    want
+}
+
+/// Does what a command line asked. A room nobody has opens the hallway, where every room can be seen.
+fn act(app: &AppHandle, want: Ask) {
+    match want {
+        Ask::Hall => call(app, None),
+        Ask::Room(name) => match app.state::<App>().core.room_named(&name) {
+            Some(id) => call(app, Some(id)),
+            None => call(app, None),
+        },
+        Ask::Back => {
+            let core = app.state::<App>().core.clone();
+            thread::spawn(move || {
+                let _ = core.bring_back();
+            });
+        }
+    }
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
@@ -364,20 +418,38 @@ pub fn run() {
         return;
     }
     tauri::Builder::default()
-        // Must be first: opening Rooms again steps into the hall instead of starting a second copy.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| call(app, None)))
+        // Must be first: opening Rooms again does what its flags ask instead of starting a second copy.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| act(app, ask(&args))))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![state, enter, add_room, remove_room, save_room, save_wall, save_settings, reopen, bring_back, gone, quit, ready])
+        .invoke_handler(tauri::generate_handler![state, enter, move_room, add_room, remove_room, save_room, save_wall, save_settings, reopen, bring_back, gone, quit, ready])
         .setup(|app| {
             let folder = folder();
             std::fs::create_dir_all(&folder)?;
             let core = Arc::new(Core::new(folder));
             start_guard();
             listen(core.clone());
-            let quiet = std::env::args().any(|a| a == "--quiet");
-            app.manage(App { core, taken: Mutex::default(), waiting: Mutex::new((!quiet).then_some(None)), ready: Mutex::default(), pulse: AtomicU64::new(0) });
+            let args: Vec<String> = std::env::args().collect();
+            let quiet = args.iter().any(|a| a == "--quiet");
+            // Started by hand with a flag, it does that as soon as its page is ready. Started quietly with Windows,
+            // or asked to bring every window back, it stays out of the way.
+            let opening = if quiet {
+                None
+            } else {
+                match ask(&args) {
+                    Ask::Hall => Some(None),
+                    Ask::Room(name) => Some(core.room_named(&name)),
+                    Ask::Back => {
+                        let core = core.clone();
+                        thread::spawn(move || {
+                            let _ = core.bring_back();
+                        });
+                        None
+                    }
+                }
+            };
+            app.manage(App { core, taken: Mutex::default(), waiting: Mutex::new(opening), ready: Mutex::default(), pulse: AtomicU64::new(0) });
             WebviewWindowBuilder::new(app, "hall", WebviewUrl::default())
                 .title("Rooms")
                 .decorations(false)
@@ -396,4 +468,31 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Rooms could not start")
         .run(|_, _| {});
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ask, Ask};
+
+    fn parse(args: &[&str]) -> Ask {
+        ask(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn flags_ask_for_a_room_the_hall_or_every_window_back() {
+        assert_eq!(parse(&["rooms.exe"]), Ask::Hall);
+        assert_eq!(parse(&["rooms.exe", "--hall"]), Ask::Hall);
+        assert_eq!(parse(&["rooms.exe", "--back"]), Ask::Back);
+        assert_eq!(parse(&["rooms.exe", "--room", "Game"]), Ask::Room("Game".into()));
+        assert_eq!(parse(&["rooms.exe", "--room=game"]), Ask::Room("game".into()));
+        // Unknown flags and a room with no name leave you in the hall, never nowhere.
+        assert_eq!(parse(&["rooms.exe", "--unknown"]), Ask::Hall);
+        assert_eq!(parse(&["rooms.exe", "--room"]), Ask::Hall);
+        assert_eq!(parse(&["rooms.exe", "--room="]), Ask::Hall);
+        // The last instruction is the one followed.
+        assert_eq!(parse(&["rooms.exe", "--back", "--room", "Movie"]), Ask::Room("Movie".into()));
+        assert_eq!(parse(&["rooms.exe", "--room", "Movie", "--back"]), Ask::Back);
+        assert_eq!(parse(&["rooms.exe", "--room", "Movie", "--hall"]), Ask::Hall);
+        assert_eq!(parse(&["rooms.exe", "--quiet", "--room=work"]), Ask::Room("work".into()));
+    }
 }

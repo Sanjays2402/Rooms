@@ -58,8 +58,26 @@ By day, the hallway is bright. It follows the light or dark setting in Windows.
 | | |
 |---|---|
 | **Ctrl + Alt + R** | Step into the hallway |
-| **Ctrl + Alt + 1** to **4** | Go straight to that room |
+| **Ctrl + Alt + 1** to **4** | Go straight to that room, left to right |
 | **Esc** | Go back to where you were |
+
+You can move a door along the hallway in **Arrange It**, and its key moves with it.
+
+## From a Shortcut or Script
+
+Rooms understands three flags. They work whether Rooms is already running or not, so a Stream Deck button, a desktop shortcut or Task Scheduler can drive it.
+
+| | |
+|---|---|
+| `--hall` | Step into the hallway |
+| `--room Game` | Go straight to that room, by its name or its id |
+| `--back` | Bring every window back |
+
+```powershell
+Rooms.exe --hall
+Rooms.exe --room Game
+Rooms.exe --back
+```
 
 ## Good to know
 

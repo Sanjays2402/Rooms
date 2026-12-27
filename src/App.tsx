@@ -349,9 +349,22 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       </main>
       <RoomPanel
         room={panel === 'room' ? target : null}
+        at={target ? state.rooms.findIndex((r) => r.id === target.id) : 0}
+        count={state.rooms.length}
         outputs={state.outputs}
         api={api}
         onSave={(change) => save(target.id, change)}
+        onMove={(by) => {
+          const id = target.id
+          void api.moveRoom(id, by).then(
+            (s) => {
+              live.current.state = s
+              setState(s)
+              setChosen(s.rooms.findIndex((r) => r.id === id))
+            },
+            (e) => setProblem(e instanceof Error ? e.message : String(e)),
+          )
+        }}
         onRemove={
           state.rooms.length > 2 && target.id !== state.current
             ? () => {

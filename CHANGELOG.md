@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Move a room's door left or right in its Arrange panel, and its key follows the door
+- `--room <name>`, `--hall` and `--back` flags for shortcuts and scripts, also when Rooms is already open
+
 ## 0.1.0
 
 The first version.

@@ -1,6 +1,6 @@
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
-import { Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Api } from '../lib/api'
 import { LIGHTS, type LaunchApp, type LightName, type Room, type Settings, type State } from '../lib/types'
@@ -56,16 +56,23 @@ function Apps({
 
 export function RoomPanel({
   room,
+  at,
+  count,
   outputs,
   api,
   onSave,
+  onMove,
   onRemove,
   onClose,
 }: {
   room: Room | null
+  /** Where this room's door stands, and how many doors there are. */
+  at: number
+  count: number
   outputs: State['outputs']
   api: Api
   onSave(change: Partial<Room>): void
+  onMove(by: -1 | 1): void
   onRemove: (() => void) | null
   onClose(): void
 }) {
@@ -76,21 +83,27 @@ export function RoomPanel({
       note="What this room does when you walk in."
       onClose={onClose}
     >
-      {room && <RoomForm key={room.id} {...{ room, outputs, api, onSave, onRemove }} />}
+      {room && <RoomForm key={room.id} {...{ room, at, count, outputs, api, onSave, onMove, onRemove }} />}
     </Panel>
   )
 }
 function RoomForm({
   room,
+  at,
+  count,
   outputs,
   api,
   onSave,
+  onMove,
   onRemove,
 }: {
   room: Room
+  at: number
+  count: number
   outputs: State['outputs']
   api: Api
   onSave(change: Partial<Room>): void
+  onMove(by: -1 | 1): void
   onRemove: (() => void) | null
 }) {
   const [volume, setVolume] = useState(room.volume ?? 50),
@@ -110,6 +123,18 @@ function RoomForm({
           onBlur={() => (name.trim() ? save({ name: name.trim() }) : setName(room.name))}
           className="h-10 w-full rounded-control bg-field px-3.5 transition-colors duration-150 hover:bg-field-hover"
         />
+      </Group>
+      <Group title="Its Door" note="Move it along the hallway. Its key follows the door.">
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={at <= 0} onClick={() => onMove(-1)}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            Move Left
+          </Button>
+          <Button disabled={at >= count - 1} onClick={() => onMove(1)}>
+            Move Right
+            <ArrowRight size={16} aria-hidden="true" />
+          </Button>
+        </div>
       </Group>
       <Group title="Light">
         <RadioGroup

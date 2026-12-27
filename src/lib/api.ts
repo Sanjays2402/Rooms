@@ -6,6 +6,8 @@ export interface Api {
   /** Puts away one room's windows and brings back the other's. Windows in `carry` come along. */
   enter(id: string, note: string | null, carry: string[]): Promise<Arrival>
   addRoom(name: string, light: LightName): Promise<State>
+  /** Moves a door one place left (-1) or right (+1). Its key follows the door. */
+  moveRoom(id: string, by: -1 | 1): Promise<State>
   /** Its windows come to the room you are in. */
   removeRoom(id: string): Promise<State>
   saveRoom(room: Omit<Room, 'panes'>): Promise<State>
@@ -35,6 +37,7 @@ async function desktop(): Promise<Api> {
     state: () => invoke('state'),
     enter: (id, note, carry) => invoke('enter', { id, note, carry }),
     addRoom: (name, light) => invoke('add_room', { name, light }),
+    moveRoom: (id, by) => invoke('move_room', { id, by }),
     removeRoom: (id) => invoke('remove_room', { id }),
     saveRoom: (room) => invoke('save_room', { room }),
     saveSettings: (settings) => invoke('save_settings', { settings }),

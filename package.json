@@ -15,6 +15,7 @@
     "app": "tauri dev",
     "app:build": "tauri build --bundles nsis",
     "pictures": "node scripts/pictures.mjs",
+    "social": "node scripts/social.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {

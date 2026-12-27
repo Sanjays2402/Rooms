@@ -1,7 +1,17 @@
-<h1 align="center">Rooms</h1>
-<p align="center">Leave a room and come back to it exactly as it was.</p>
+<div align="center">
+
+# Rooms
+
+### Leave a room and come back to it exactly as it was.
+
+Two rooms for one Windows PC. Walk out of **Work**, into **Game**, and back again.<br>
+Every window is right where you left it.
+
+**[Download](https://github.com/Sanjays2402/Rooms/releases)** &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [What's new](CHANGELOG.md)
 
 ![Walking from Work into Game](docs/walk.webp)
+
+</div>
 
 ## Why
 

@@ -94,7 +94,9 @@ fn path_of(pid: u32) -> Option<String> {
 
 /// Mutes the programs in `quiet`, and gives sound back to the ones in `hushed` that shouldn't be quiet any more.
 /// Returns what is muted because of us. A program that isn't running stays on that list, since Windows remembers a mute.
-pub fn hush(quiet: &HashSet<String>, hushed: &[String]) -> Vec<String> {
+///
+/// `write_down` is given the list before each new mute, and nothing is muted unless it says the list is safe.
+pub fn hush(quiet: &HashSet<String>, hushed: &[String], write_down: &mut dyn FnMut(Vec<String>) -> bool) -> Vec<String> {
     let mut ours: HashSet<String> = hushed.iter().cloned().collect();
     let mut each = || -> Result<()> {
         unsafe {
@@ -108,8 +110,11 @@ pub fn hush(quiet: &HashSet<String>, hushed: &[String]) -> Vec<String> {
                     let v: ISimpleAudioVolume = s.cast()?;
                     if quiet.contains(&path) {
                         // Already muted by the user: not ours to undo later.
-                        if !v.GetMute()?.as_bool() && v.SetMute(true, std::ptr::null()).is_ok() {
+                        if !v.GetMute()?.as_bool() {
                             ours.insert(path);
+                            if write_down(ours.iter().cloned().collect()) {
+                                let _ = v.SetMute(true, std::ptr::null());
+                            }
                         }
                     } else if hushed.contains(&path) && v.SetMute(false, std::ptr::null()).is_ok() {
                         ours.remove(&path);

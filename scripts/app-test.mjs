@@ -146,8 +146,9 @@ check(
 await again()
 await hallway()
 await type('2')
-check('put away again', await arrives('game', 0), await where())
-await wait(1500)
+// Killed the moment its wallpaper goes up, which is the worst moment: the user's own must already be written down.
+for (let i = 0; i < 100 && (await wall()) !== paper; i++) await wait(50)
+check('Game’s wallpaper goes up again', (await wall()) === paper, await wall())
 execFileSync('taskkill', ['/F', '/PID', String(app.pid)])
 check('killing Rooms brings every window back', await settles(5), `(${await shown()} of 5)`)
 check(

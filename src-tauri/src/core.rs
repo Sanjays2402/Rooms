@@ -146,8 +146,9 @@ impl Core {
                 if own.is_none() {
                     b.own_wall = wall::keep_own(&self.folder);
                 }
-                // Without a safe copy of the user's own, theirs stays up.
-                if b.own_wall.is_some() {
+                // Without a safe copy of the user's own, theirs stays up. Where it is goes on disk first, or a crash
+                // right after the change would leave the room's wallpaper up for good.
+                if b.own_wall.is_some() && self.save(b).is_ok() {
                     let _ = wall::set(&p);
                 }
             }
@@ -173,7 +174,12 @@ impl Core {
             quiet.remove(&w.exe.to_lowercase());
         }
         if !quiet.is_empty() || !b.hushed.is_empty() {
-            b.hushed = sound::hush(&quiet, &b.hushed);
+            let hushed = b.hushed.clone();
+            // Each mute is written down before it happens, so a crash can't leave an app silent.
+            b.hushed = sound::hush(&quiet, &hushed, &mut |ours| {
+                b.hushed = ours;
+                self.save(b).is_ok()
+            });
         }
     }
 
@@ -302,7 +308,7 @@ impl Core {
     fn release(b: &mut Book) {
         let late = desk::show(&b.hidden);
         b.hidden.retain(|w| late.contains(w));
-        b.hushed = sound::hush(&HashSet::new(), &b.hushed);
+        b.hushed = sound::hush(&HashSet::new(), &b.hushed, &mut |_| true);
     }
     fn undress(b: &mut Book) {
         if let Some(own) = &b.own_wall {
@@ -330,7 +336,7 @@ impl Core {
         let here = desk::open_windows(&b.current, &[]);
         desk::show(&b.hidden);
         b.hidden.extend(here);
-        b.hushed = sound::hush(&HashSet::new(), &b.hushed);
+        b.hushed = sound::hush(&HashSet::new(), &b.hushed, &mut |_| true);
         b.resting = true;
         let _ = self.save(&b);
     }

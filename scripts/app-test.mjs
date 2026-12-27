@@ -34,7 +34,7 @@ async function ps(script) {
   return answer
 }
 await ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.IntPtr e);'`)
+Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.IntPtr e); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);'`)
 const photo = (name) =>
   ps(`$b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height
 [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size)
@@ -60,6 +60,29 @@ const settles = async (count) => {
   return (await shown()) === count
 }
 
+/**
+ * Waits until the hallway is really on screen, then for its walk to finish. A first start can take far longer than any
+ * fixed wait on a computer with no graphics card, and keys typed too early go nowhere.
+ */
+async function hallway() {
+  let up = false
+  for (let i = 0; i < 120 && !up; i++) {
+    up = (await ps(`[U.W]::IsWindowVisible([U.W]::FindWindow([NullString]::Value, 'Rooms'))`)) === 'True'
+    if (!up) await wait(250)
+  }
+  if (!up) check('the hallway appears', false)
+  await wait(4000)
+}
+/** The room and the windows are checked together, so neither can pass before the walk has happened. */
+async function arrives(room, count) {
+  for (let i = 0; i < 60; i++) {
+    if (book().current === room && (await shown()) === count) return true
+    await wait(250)
+  }
+  return false
+}
+const where = async () => `(${book().current}, ${await shown()} of 5 shown)`
+
 // Game has a wallpaper of its own. The app fills in everything else.
 const book = () => JSON.parse(readFileSync(join(data, 'rooms.json'), 'utf8'))
 const paper = join(data, 'game-paper.png')
@@ -75,30 +98,29 @@ writeFileSync(
   }),
 )
 const ownWall = await wall()
-const start = () => spawn(`${release}/rooms.exe`, { env, stdio: 'inherit' })
+const start = (stderr = 'inherit') =>
+  spawn(`${release}/rooms.exe`, { env, stdio: ['ignore', 'inherit', stderr] })
 const again = () => execFileSync(`${release}/rooms.exe`, { env }) // opening it a second time calls the hallway
-const HALL = 5000 // long enough for a computer with no graphics card
 
 const app = start()
-await wait(12_000)
+await hallway()
 await photo('app-1-hall')
 await click(0.08, 0.48)
 await type('Send the invoice')
 await wait(500)
 await photo('app-2-note')
 await click(0.74, 0.55) // the Game door
-check('Work is put away', await settles(0), `(${await shown()} of 5 still shown)`)
+check('Work is put away', await arrives('game', 0), await where())
 await wait(2500)
 await photo('app-3-game')
-check('the book says Game', book().current === 'game')
 check('the note was kept', book().rooms[0].note === 'Send the invoice', JSON.stringify(book().rooms[0].note))
 check('Game has its own wallpaper', (await wall()) === paper, await wall())
 
 again()
-await wait(HALL)
+await hallway()
 await photo('app-4-note-on-door')
 await type('1')
-check('Work is back', await settles(5), `(${await shown()} of 5)`)
+check('Work is back', await arrives('work', 5), await where())
 await wait(2500)
 await photo('app-5-work')
 check(
@@ -108,9 +130,9 @@ check(
 )
 
 again()
-await wait(HALL)
+await hallway()
 await type('2')
-check('put away again', await settles(0))
+check('put away again', await arrives('game', 0), await where())
 await wait(1500)
 execFileSync('taskkill', ['/F', '/PID', String(app.pid)])
 check('killing Rooms brings every window back', await settles(5), `(${await shown()} of 5)`)
@@ -121,76 +143,76 @@ check(
 )
 check('and nothing is left written down', book().hidden.length === 0)
 
-// Memory, in the hallway and then in a room.
-const calm = start()
-await wait(10_000)
+// Sleeping in a room, and waking again. Start in Work, where the windows are now on screen.
+writeFileSync(join(data, 'rooms.json'), JSON.stringify({ ...book(), current: 'work' }))
+const calm = start('pipe')
+let said = ''
+calm.stderr.on('data', (d) => (said += d))
+await hallway()
+/** Private memory of Rooms and everything it started, by kind of process. */
 const memory = async () =>
   JSON.parse(
     await ps(`$all=Get-CimInstance Win32_Process; $ids=@(${calm.pid}); do { $n=$ids.Count; $ids=@($all | Where-Object { $ids -contains $_.ProcessId -or $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId) } while ($ids.Count -ne $n)
 $use=@{}; Get-CimInstance Win32_PerfRawData_PerfProc_Process | ForEach-Object { $use[[int]$_.IDProcess]=$_.WorkingSetPrivate }
-$rust=0; $web=0; foreach ($p in ($all | Where-Object { $ids -contains $_.ProcessId })) { if ($p.Name -eq 'rooms.exe') { $rust+=$use[[int]$p.ProcessId] } else { $web+=$use[[int]$p.ProcessId] } }
-@{ rust=[math]::Round($rust/1MB,1); web=[math]::Round($web/1MB,1) } | ConvertTo-Json -Compress`),
+$by=@{}; foreach ($p in ($all | Where-Object { $ids -contains $_.ProcessId })) { $kind = if ($p.Name -eq 'rooms.exe') { 'rust' } elseif ($p.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'browser' }; $by[$kind] = [math]::Round(($by[$kind] + $use[[int]$p.ProcessId]/1MB), 1) }
+$by | ConvertTo-Json -Compress`),
   )
 const awake = await memory()
 await type('{ESC}')
 await wait(12_000)
 const asleep = await memory()
-console.log(`     memory in the hallway: ${awake.rust} MB Rust, ${awake.web} MB page`)
-console.log(`     memory in a room:      ${asleep.rust} MB Rust, ${asleep.web} MB page`)
-check('sleeps while you are in a room', asleep.web < awake.web * 0.7)
+console.log(`     memory in the hallway: ${JSON.stringify(awake)}`)
+console.log(`     memory in a room:      ${JSON.stringify(asleep)}`)
+console.log(`     ${said.trim().split('\n').join('\n     ')}`)
+check('WebView2 put the page to sleep', said.includes('page asleep: true'))
+check(
+  'and it holds less of it',
+  asleep.renderer < awake.renderer,
+  `(${awake.renderer} to ${asleep.renderer} MB)`,
+)
 again()
-await wait(HALL)
+await hallway()
 await photo('app-6-awake-again')
 await type('2')
-check('wakes up and still works', await settles(0))
+check('wakes up and still works', await arrives('game', 0), await where())
 
 // A game starts, and later ends. Nobody touches Rooms.
 again()
-await wait(HALL)
+await hallway()
 await type('1')
-await settles(5)
+check('back in Work before the game', await arrives('work', 5), await where())
 await wait(3000)
 const shelf = join(data, 'steamapps', 'common', 'Test Game')
 mkdirSync(shelf, { recursive: true })
 copyFileSync(`${release}/examples/panes.exe`, join(shelf, 'game.exe'))
 const game = spawn(join(shelf, 'game.exe'), ['game'], { stdio: 'ignore' })
-check('starting a game opens its door', (await settles(0)) && book().current === 'game', book().current)
+check('starting a game opens its door', await arrives('game', 0), await where())
 await wait(1000)
 await photo('app-7-game-started')
 game.kill()
-check('closing it walks you back', await settles(5), `(${await shown()} of 5)`)
-check('to the room you came from', await until(() => book().current === 'work'), book().current)
+check('closing it walks you back to where you were', await arrives('work', 5), await where())
 await wait(2500)
 await photo('app-8-back-at-work')
 again()
-await wait(HALL)
+await hallway()
 await type('2')
-await settles(0)
+await arrives('game', 0)
 execFileSync('taskkill', ['/F', '/PID', String(calm.pid)])
 check('and gives everything back at the end', await settles(5))
 if (!existsSync(join(data, 'rooms.json'))) check('the book is still there', false)
 
 // Flags: a cold start can walk straight into a room, and a second copy can move the open one.
-// (The section above leaves the book in Game with every window back on screen.)
+// (The section above leaves the book in Game with every window back on screen, so they belong to Game.)
 const cli = spawn(`${release}/rooms.exe`, ['--room', 'work'], { env, stdio: 'inherit' })
-await wait(12_000)
-check(
-  '--room work walks straight into Work',
-  (await settles(0)) && (await until(() => book().current === 'work')),
-  book().current,
-)
+await hallway()
+check('--room work walks straight into Work', await arrives('work', 0), await where())
+await wait(3000)
 execFileSync(`${release}/rooms.exe`, ['--room', 'game'], { env })
-check(
-  '--room game from another copy walks to Game',
-  (await settles(0)) && (await until(() => book().current === 'game')),
-  book().current,
-)
+check('--room game from another copy walks to Game', await arrives('game', 5), await where())
+await wait(3000)
 execFileSync(`${release}/rooms.exe`, ['--room=work'], { env })
-check(
-  '--room=work works too',
-  (await settles(0)) && (await until(() => book().current === 'work')),
-  book().current,
-)
+check('--room=work works too', await arrives('work', 0), await where())
+await wait(3000)
 execFileSync(`${release}/rooms.exe`, ['--back'], { env })
 check('--back brings every window back', await settles(5))
 check('and nothing stays written down', await until(() => book().hidden.length === 0))

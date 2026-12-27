@@ -144,8 +144,14 @@ fn doze(w: &WebviewWindow, asleep: bool) {
         let Ok(p) = page.cast::<ICoreWebView2_3>() else { return };
         if asleep {
             let _ = c.SetIsVisible(false);
-            let done = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
-            let _ = p.TrySuspend(&done);
+            // WebView2 may refuse, so say what happened. The app test reads this.
+            let done = TrySuspendCompletedHandler::create(Box::new(|result, asleep| {
+                eprintln!("rooms: page asleep: {asleep} {result:?}");
+                Ok(())
+            }));
+            if let Err(e) = p.TrySuspend(&done) {
+                eprintln!("rooms: page asleep: false {e}");
+            }
         } else {
             let _ = p.Resume();
             let _ = c.SetIsVisible(true);

@@ -237,10 +237,15 @@ check('and nothing stays written down', await until(() => book().hidden.length =
 execFileSync('taskkill', ['/F', '/PID', String(cli.pid)])
 // A key the user chose, registered with Windows for real.
 const keyed = start()
-await wait(12_000)
+await hallway() // starting it opens the hallway
+await type('{ESC}')
 await gone()
 await type('^%h')
 await hallway()
+check(
+  'the key of your own opens the hallway',
+  (await ps(`[U.W]::IsWindowVisible([U.W]::FindWindow([NullString]::Value, 'Rooms'))`)) === 'True',
+)
 await photo('app-9-own-key')
 check(
   'time is counted for the rooms',

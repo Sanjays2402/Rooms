@@ -59,7 +59,7 @@ jobs:
 
           Leave a room and come back to it exactly as it was.
 
-          The first version. Two rooms, Work and Game, with a hallway between them and space for two more; a window can come along to the next room, and a game can open its door by itself.
+          See [what changed](https://github.com/${{ github.repository }}/blob/${{ inputs.tag || github.ref_name }}/CHANGELOG.md).
 
           ### Install
 
@@ -80,7 +80,7 @@ jobs:
 
           - Nothing is ever closed. Rooms only hides windows, and brings them all back if it stops unexpectedly.
           - Rooms asks for no account, and sends nothing anywhere.
-          - `Ctrl + Alt + R` steps into the hallway, `Ctrl + Alt + 1` to `4` walks straight to a room, and `Esc` goes back.
+          - `Ctrl + Alt + R` steps into the hallway, `Ctrl + Alt + 1` to `4` walks straight to a room, and `Esc` goes back. You can change the keys in Settings.
           - `Rooms.exe --room Game`, `--hall` and `--back` work from a shortcut or a script.
 
           Something stayed behind, reopened wrong or felt slow? Open an issue with your Windows version and what you did.

@@ -1,5 +1,5 @@
 //! Moving between rooms. Rule one: write it down first, then touch the window.
-use crate::{desk, games, model::*, sound, wall};
+use crate::{backup, desk, games, model::*, sound, wall};
 use serde::Serialize;
 use std::{collections::HashSet, path::{Path, PathBuf}, sync::Mutex, thread, time::Duration};
 
@@ -26,6 +26,8 @@ pub struct RoomView {
     #[serde(flatten)]
     room: Room,
     panes: Vec<Pane>,
+    /// Seconds in this room today.
+    today: u64,
 }
 #[derive(Serialize)]
 pub struct Output {
@@ -74,10 +76,12 @@ impl Core {
         let mut b = self.book.lock().unwrap();
         b.forget_dead(desk::alive, false);
         let here = desk::open_windows(&b.current, &[]);
+        let day = desk::day();
         let rooms = b.rooms.iter().map(|r| {
+            let today = if b.day == day { b.spent.get(&r.id).copied().unwrap_or(0) } else { 0 };
             let list = if r.id == b.current { &here } else { &b.hidden };
             let panes = list.iter().filter(|w| w.main && w.room == r.id);
-            RoomView { room: r.clone(), panes: panes.map(|w| Pane { id: w.hwnd.to_string(), title: w.title.clone(), app: w.app.clone(), icon: desk::icon(&w.exe) }).collect() }
+            RoomView { room: r.clone(), today, panes: panes.map(|w| Pane { id: w.hwnd.to_string(), title: w.title.clone(), app: w.app.clone(), icon: desk::icon(&w.exe) }).collect() }
         });
         let rooms = rooms.collect();
         State { current: b.current.clone(), rooms, outputs: sound::outputs().into_iter().map(|(id, name)| Output { id, name }).collect(), settings: b.settings.clone(), taken }
@@ -285,7 +289,7 @@ impl Core {
     pub fn save_settings(&self, s: Settings) -> Result<(), String> {
         sound::com();
         let mut b = self.book.lock().unwrap();
-        b.settings = s;
+        b.settings = Settings { keys: tidy_keys(&s.keys), ..s };
         self.quiet(&mut b);
         self.save(&b)
     }
@@ -295,6 +299,55 @@ impl Core {
         for a in std::mem::take(&mut b.room_mut(&id).unwrap().before) {
             desk::launch(&a.path);
         }
+        self.save(&b)
+    }
+
+    pub fn keys(&self) -> Vec<String> {
+        tidy_keys(&self.book.lock().unwrap().settings.keys)
+    }
+    /// Counts time towards the room you are in, but only while you are there.
+    pub fn tick(&self, seconds: u64) {
+        sound::com();
+        if !desk::somebody_there() {
+            return;
+        }
+        let mut b = self.book.lock().unwrap();
+        if b.settings.clock && !b.resting {
+            b.tally(&desk::day(), seconds);
+            let _ = self.save(&b);
+        }
+    }
+
+    pub fn export(&self, to: &Path) -> Result<(), String> {
+        let b = self.book.lock().unwrap();
+        std::fs::write(to, backup::write(&b.rooms, &b.settings)).map_err(|e| format!("The copy couldn’t be saved. {e}"))
+    }
+    /// Replaces the rooms with the ones in a copy. Every window comes on screen first, so none can belong to a room
+    /// that is about to go.
+    pub fn restore(&self, from: &Path) -> Result<(), String> {
+        let unreadable = |e: std::io::Error| format!("That file couldn’t be read. {e}");
+        if std::fs::metadata(from).map_err(unreadable)?.len() > 1_000_000 {
+            return Err("That file isn’t a copy of your rooms.".into());
+        }
+        let copy = backup::read(&std::fs::read_to_string(from).map_err(unreadable)?)?;
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        Self::release(&mut b);
+        if !b.hidden.is_empty() {
+            return Err("Some windows aren’t answering, so nothing was changed. Try again in a moment.".into());
+        }
+        for old in &b.rooms {
+            let _ = std::fs::remove_file(self.light_wall(&old.id));
+        }
+        // Starting with Windows is about this computer, not about the rooms.
+        let autostart = b.settings.autostart;
+        b.settings = Settings { autostart, ..copy.settings };
+        b.rooms = copy.rooms;
+        if b.room(&b.current).is_none() {
+            b.current = b.rooms[0].id.clone();
+        }
+        let room = b.room(&b.current).unwrap().clone();
+        self.dress(&mut b, &room);
         self.save(&b)
     }
 

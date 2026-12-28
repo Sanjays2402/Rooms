@@ -11,9 +11,14 @@ use windows::{
             Gdi::{DeleteObject, GetDC, GetDIBits, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS},
         },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_FLAGS_AND_ATTRIBUTES},
+        System::SystemInformation::{GetLocalTime, GetTickCount},
         System::Threading::{GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::{
-            Shell::{SHGetFileInfoW, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON},
+            Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+            Shell::{
+                SHGetFileInfoW, SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+                QUNS_RUNNING_D3D_FULL_SCREEN, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+            },
             WindowsAndMessaging::*,
         },
     },
@@ -189,6 +194,25 @@ fn owner(mut h: HWND) -> HWND {
 pub fn alive(w: &Hidden) -> bool {
     let same = unsafe { IsWindow(Some(handle(w.hwnd))).as_bool() && pid_of(handle(w.hwnd)) == w.pid };
     same && process(w.pid).is_some_and(|(_, started)| started == w.started)
+}
+/// Today, by this computer's clock.
+pub fn day() -> String {
+    let t = unsafe { GetLocalTime() };
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+/// Whether someone is at the computer: not locked, and either busy full screen (a game pad doesn't count as input to
+/// Windows) or using the keyboard or mouse in the last five minutes.
+pub fn somebody_there() -> bool {
+    unsafe {
+        match SHQueryUserNotificationState() {
+            Ok(QUNS_NOT_PRESENT) => false,
+            Ok(QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE) => true,
+            _ => {
+                let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+                GetLastInputInfo(&mut last).as_bool() && GetTickCount().wrapping_sub(last.dwTime) < 300_000
+            }
+        }
+    }
 }
 pub fn program_exists(pid: u32) -> bool {
     process(pid).is_some()

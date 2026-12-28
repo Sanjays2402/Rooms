@@ -95,6 +95,8 @@ writeFileSync(
       { id: 'work', name: 'Work', light: 'daybreak' },
       { id: 'game', name: 'Game', light: 'ember', wall: 'picture', picture: paper, games: true },
     ],
+    // A key of the user's own for the hall.
+    settings: { keys: ['Ctrl+Alt+H'] },
   }),
 )
 const ownWall = await wall()
@@ -233,6 +235,19 @@ execFileSync(`${release}/rooms.exe`, ['--back'], { env })
 check('--back brings every window back', await settles(5))
 check('and nothing stays written down', await until(() => book().hidden.length === 0))
 execFileSync('taskkill', ['/F', '/PID', String(cli.pid)])
+// A key the user chose, registered with Windows for real.
+const keyed = start()
+await wait(12_000)
+await gone()
+await type('^%h')
+await hallway()
+await photo('app-9-own-key')
+check(
+  'time is counted for the rooms',
+  Object.values(book().spent ?? {}).some((s) => s > 0),
+  JSON.stringify(book().spent),
+)
+execFileSync('taskkill', ['/F', '/PID', String(keyed.pid)])
 panes.kill()
 shell.kill()
 process.exit()

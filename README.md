@@ -61,7 +61,15 @@ By day, the hallway is bright. It follows the light or dark setting in Windows.
 | **Ctrl + Alt + 1** to **4** | Go straight to that room, left to right |
 | **Esc** | Go back to where you were |
 
-You can move a door along the hallway in **Arrange It**, and its key moves with it.
+You can move a door along the hallway in **Arrange It**, and its key moves with it. Don't like a key? Open **Settings**, press the one you want to change, and press your own.
+
+## See where the day went
+
+Each door shows how long you've been in that room today. It stops counting when you step away, and you can switch it off.
+
+## Back up, or move to another computer
+
+In **Settings**, save a copy of your rooms, notes and settings to a file. Restore it later, or on another PC. Only restore a file you saved yourself, because rooms can open apps.
 
 ## From a Shortcut or Script
 

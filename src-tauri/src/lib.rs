@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod core;
 pub mod desk;
 pub mod games;
@@ -50,6 +51,8 @@ struct Page {
 }
 /// How long the hallway stays after you leave, in case you turn straight round.
 const AWAY: Duration = Duration::from_secs(3);
+/// How often time is counted towards the room you're in.
+const TICK: Duration = Duration::from_secs(15);
 type Reply<T> = Result<T, String>;
 
 async fn work<T: Send + 'static>(app: &AppHandle, run: impl FnOnce(&App) -> T + Send + 'static) -> Reply<T> {
@@ -107,7 +110,30 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Reply<State> {
     if auto.is_enabled().unwrap_or(false) != settings.autostart {
         if settings.autostart { auto.enable() } else { auto.disable() }.map_err(|e| e.to_string())?;
     }
-    work(&app, move |a| a.core.save_settings(settings).map(|_| view(a))).await?
+    let before = app.state::<App>().core.keys();
+    let again = app.clone();
+    work(&app, move |a| {
+        a.core.save_settings(settings)?;
+        if a.core.keys() != before {
+            keys(&again);
+        }
+        Ok(view(a))
+    })
+    .await?
+}
+#[tauri::command]
+async fn export_rooms(app: AppHandle, path: PathBuf) -> Reply<()> {
+    work(&app, move |a| a.core.export(&path)).await?
+}
+#[tauri::command]
+async fn import_rooms(app: AppHandle, path: PathBuf) -> Reply<State> {
+    let again = app.clone();
+    work(&app, move |a| {
+        a.core.restore(&path)?;
+        keys(&again);
+        Ok(view(a))
+    })
+    .await?
 }
 #[tauri::command]
 async fn reopen(app: AppHandle) -> Reply<State> {
@@ -349,8 +375,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Registers the chosen keys, and notes any that another program already has.
 fn keys(app: &AppHandle) {
-    let wanted = std::iter::once(("Ctrl+Alt+R".to_string(), None)).chain((0..model::MAX_ROOMS).map(|i| (format!("Ctrl+Alt+{}", i + 1), Some(i))));
+    let _ = app.global_shortcut().unregister_all();
+    let chosen = app.state::<App>().core.keys();
+    let wanted = chosen.into_iter().enumerate().map(|(i, k)| (k, i.checked_sub(1)));
     let taken = wanted.filter(|(k, door)| {
         let door = *door;
         let on = app.global_shortcut().on_shortcut(k.as_str(), move |app, _, e| {
@@ -498,7 +527,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![state, enter, move_room, add_room, remove_room, save_room, save_wall, save_settings, reopen, bring_back, gone, quit, ready])
+        .invoke_handler(tauri::generate_handler![state, enter, move_room, add_room, remove_room, save_room, save_wall, save_settings, export_rooms, import_rooms, reopen, bring_back, gone, quit, ready])
         .setup(|app| {
             let folder = folder();
             std::fs::create_dir_all(&folder)?;
@@ -528,6 +557,11 @@ pub fn run() {
             if let Some(to) = opening {
                 call(app.handle(), to);
             }
+            let clock = app.state::<App>().core.clone();
+            thread::spawn(move || loop {
+                thread::sleep(TICK);
+                clock.tick(TICK.as_secs());
+            });
             tray(app.handle())?;
             keys(app.handle());
             let _ = APP.set(app.handle().clone());

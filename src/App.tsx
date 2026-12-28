@@ -2,6 +2,7 @@ import { animate, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Api } from './lib/api'
+import { choosing, spent } from './lib/keys'
 import { LIGHTS, type Room, type State } from './lib/types'
 import { doorBox, doorsFor, EYE, Hall, homeFor, light, type Light, type Vec3, type View } from './scene/hall'
 import { AppIcon, Button, cx, Key } from './ui/kit'
@@ -185,6 +186,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
 
   useEffect(() => {
     api.onCall(async (to) => {
+      if (choosing.key) return
       if (live.current.phase !== 'away') {
         if (live.current.phase === 'hall') void leave(to ?? live.current.state.current)
         return
@@ -288,7 +290,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
         {state.rooms.map((r, i) => (
           <Doorway
             key={r.id}
-            {...{ room: r, index: i, view, size }}
+            {...{ room: state.settings.clock ? r : { ...r, today: 0 }, index: i, view, size }}
             here={i === here}
             onLook={(on) => {
               setPeek(on && i !== here ? i : null)
@@ -388,6 +390,15 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
             setChosen(s.rooms.length - 1)
           })
         }}
+        onRestore={(next) => {
+          setState(next)
+          live.current.state = next
+          setNote(next.rooms.find((r) => r.id === next.current)!.note)
+          setChosen(beside(next.rooms.findIndex((r) => r.id === next.current)))
+          // The painted wallpapers belonged to the old rooms.
+          for (const room of next.rooms.filter((r) => r.wall === 'light'))
+            void paint(lightOf(room)).then((png) => api.saveWall(room.id, png))
+        }}
         onBringBack={() => void api.bringBack().then(setState)}
         onClose={() => setPanel(null)}
       />
@@ -431,7 +442,8 @@ function Doorway({
         ? `${plural(windows, 'window')} waiting`
         : back
           ? `${plural(back, 'app')} will reopen`
-          : 'Empty'
+          : 'Empty',
+    time = spent(room.today)
   const apps = [...Map.groupBy(room.panes, (p) => p.app).values()]
   return (
     <section aria-label={room.name}>
@@ -441,6 +453,7 @@ function Doorway({
       >
         <h2 className="truncate text-sign font-medium tracking-[-0.015em]">{room.name}</h2>
         <p className="mt-1 text-quiet">{status}</p>
+        {time && <p className="text-small text-quiet tabular-nums">{time} today</p>}
       </div>
       <button
         type="button"

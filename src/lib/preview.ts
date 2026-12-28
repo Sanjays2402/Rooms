@@ -1,5 +1,5 @@
 import type { Api } from './api'
-import type { LightName, Pane, Room, State } from './types'
+import { FIRST_KEYS, type LightName, type Pane, type Room, type State } from './types'
 
 // Plain drawings, not real logos: a letter, a globe, a table, an envelope, a controller and a speech bubble.
 const DRAWN: Record<string, [color: string, path: string]> = {
@@ -33,6 +33,7 @@ const blank = (id: string, name: string, light: LightName): Room => ({
   before: [],
   games: false,
   calls: [],
+  today: 0,
   panes: [],
 })
 /** A made-up desk, so the hallway can be designed and tested without touching anybody's windows. */
@@ -44,7 +45,14 @@ export function preview(): Api {
       { id: 'speakers', name: 'Speakers (Realtek)' },
       { id: 'headset', name: 'Headset' },
     ],
-    settings: { walk: true, hush: true, autostart: false, everywhere: [] },
+    settings: {
+      walk: true,
+      hush: true,
+      autostart: false,
+      everywhere: [],
+      clock: true,
+      keys: [...FIRST_KEYS],
+    },
     taken: q.has('taken') ? ['Ctrl+Alt+R'] : [],
     rooms: [
       {
@@ -60,6 +68,7 @@ export function preview(): Api {
         before: q.has('restart') ? [{ path: 'x', name: 'Word' }] : [],
         games: false,
         calls: [],
+        today: q.has('time') ? 7860 : 0,
         panes: q.has('empty')
           ? []
           : [
@@ -82,6 +91,7 @@ export function preview(): Api {
         before: q.has('before') ? [{ path: 'x', name: 'Discord' }] : [],
         games: false,
         calls: [],
+        today: q.has('time') ? 2520 : 0,
         panes: q.has('fresh') ? [] : [pane('5', 'Library', 'Library'), pane('6', 'Chat', 'Friends')],
       },
     ],
@@ -132,6 +142,9 @@ export function preview(): Api {
       edit({ rooms: state.rooms.map((r) => (r.id === state.current ? { ...r, before: [] } : r)) }),
     bringBack: () =>
       edit({ rooms: state.rooms.map((r) => (r.id === state.current ? r : { ...r, panes: [] })) }),
+    exportRooms: async () => true,
+    importRooms: () =>
+      edit({ rooms: state.rooms.map((r) => (r.id === 'game' ? { ...r, name: 'Restored' } : r)) }),
     saveWall: async () => {},
     pickPicture: async () => 'C:\\Pictures\\Mountains.jpg',
     pickApp: async () => ({ path: 'C:\\Apps\\Spotify.exe', name: 'Spotify' }),

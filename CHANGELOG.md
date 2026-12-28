@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- The hallway now closes completely while you're in a room, so Rooms uses far less memory. Opening it again takes a moment longer.
+## 0.2.0 - 2026-12-27
 
-## Unreleased
+- In a room, Rooms now uses about 5 MB of memory instead of about 80 MB, because the hallway closes completely. Opening it again takes a moment longer.
+- Choose your own keys for the hallway and for each door
+- See how long you’ve been in each room today, or switch that off
+- Back up your rooms to a file, and restore them here or on another computer
+- Fixed: stopping unexpectedly while changing rooms could leave a room’s wallpaper in place of yours, or an app muted
 
 ## 0.1.0 - 2026-12-27
 

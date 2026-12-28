@@ -150,6 +150,28 @@ fn work_path(p: &Panes) -> String {
 }
 
 #[test]
+fn restoring_a_copy_brings_every_window_back_first() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    let copy = dir.path().join("copy.json");
+    core.export(&copy).unwrap();
+    core.add_room("Movie", "rose").unwrap();
+    let movie = core.room_at(2).unwrap();
+    core.enter("game", None, &[]).unwrap();
+    core.enter(&movie, None, &[]).unwrap();
+    assert_eq!(p.shown(), 0);
+    core.restore(&copy).unwrap();
+    assert_eq!(p.shown(), 5);
+    assert_eq!(core.current(), "work", "the room you were in is gone");
+    assert!(core.room_at(2).is_none());
+    assert!(Book::open(&dir.path().join("rooms.json")).hidden.is_empty());
+    core.close();
+}
+
+#[test]
 fn a_removed_room_gives_its_windows_back() {
     if !allowed() { return }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

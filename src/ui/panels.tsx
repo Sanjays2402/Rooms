@@ -3,7 +3,16 @@ import { RadioGroup } from '@base-ui/react/radio-group'
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Api } from '../lib/api'
-import { LIGHTS, type LaunchApp, type LightName, type Room, type Settings, type State } from '../lib/types'
+import { chord, choosing } from '../lib/keys'
+import {
+  FIRST_KEYS,
+  LIGHTS,
+  type LaunchApp,
+  type LightName,
+  type Room,
+  type Settings,
+  type State,
+} from '../lib/types'
 import { MAX_ROOMS } from '../scene/shader'
 import { AppIcon, Button, Choice, Group, Key, Panel, Pick, Range, Toggle } from './kit'
 
@@ -236,6 +245,120 @@ function RoomForm({
   )
 }
 
+function KeyRow({
+  what,
+  value,
+  first,
+  taken,
+  others,
+  onChange,
+}: {
+  what: string
+  value: string
+  first: string
+  taken: boolean
+  others: string[]
+  onChange(k: string): void
+}) {
+  const [listening, setListening] = useState(false),
+    [problem, setProblem] = useState('')
+  const stop = () => {
+    choosing.key = false
+    setListening(false)
+  }
+  useEffect(() => () => void (choosing.key = false), [])
+  return (
+    <li className="flex min-h-10 items-center justify-between gap-4">
+      <span className="min-w-0">
+        <span className="block truncate">{what}</span>
+        <span role="status" className="block text-small text-warn">
+          {problem || (taken && !listening ? 'Another app uses these keys' : '')}
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        {value !== first && !listening && !others.includes(first) && (
+          <Button onClick={() => onChange(first)} aria-label={`Reset the key for: ${what}`}>
+            Reset
+          </Button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            choosing.key = true
+            setProblem('')
+            setListening(true)
+          }}
+          onBlur={stop}
+          onKeyDown={(e) => {
+            if (!listening || e.key === 'Tab') return
+            e.preventDefault()
+            e.stopPropagation() // Escape ends the choosing, not the panel
+            if (e.key === 'Escape') return stop()
+            if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
+            const next = chord(e.nativeEvent)
+            if (!next) return setProblem('Hold Ctrl or Alt, then a letter, number or F key')
+            if (others.includes(next)) return setProblem('Rooms already uses that one')
+            setProblem('')
+            stop()
+            if (next !== value) onChange(next)
+          }}
+          className="flex h-9 items-center gap-1 rounded-control px-2 transition-colors duration-150 hover:bg-field"
+        >
+          {listening ? (
+            <span className="text-small text-quiet">Press keys…</span>
+          ) : (
+            value.split('+').map((x) => <Key key={x}>{x}</Key>)
+          )}
+          {/* The keys shown are part of the name, so saying what you see presses the button. */}
+          <span className="sr-only">, change the key for: {what}</span>
+        </button>
+      </span>
+    </li>
+  )
+}
+
+function Backup({ api, onRestore }: { api: Api; onRestore(s: State): void }) {
+  const [sure, setSure] = useState(false),
+    [said, setSaid] = useState('')
+  const run = (work: () => Promise<string>) => {
+    setSaid('')
+    work().then(setSaid, (e) => setSaid(e instanceof Error ? e.message : String(e)))
+  }
+  return (
+    <Group
+      title="Back Up and Move"
+      note={
+        sure
+          ? 'Your rooms here will be replaced, and every window comes back first. Rooms can open apps, so only restore a file you saved.'
+          : 'Keep your rooms, notes and settings in one file, or take them to another computer.'
+      }
+    >
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => run(async () => ((await api.exportRooms()) ? 'Saved.' : ''))}>
+          Save a Copy…
+        </Button>
+        <Button
+          onClick={() => {
+            if (!sure) return setSure(true)
+            setSure(false)
+            run(async () => {
+              const state = await api.importRooms()
+              if (!state) return ''
+              onRestore(state)
+              return 'Restored.'
+            })
+          }}
+        >
+          {sure ? 'Choose a File and Replace' : 'Restore from a Copy…'}
+        </Button>
+      </div>
+      <p role="status" className="mt-2 text-small text-quiet">
+        {said}
+      </p>
+    </Group>
+  )
+}
+
 const IDEAS: [name: string, light: LightName][] = [
   ['Movie', 'rose'],
   ['Study', 'moss'],
@@ -248,6 +371,7 @@ export function HallPanel({
   api,
   onSave,
   onAdd,
+  onRestore,
   onBringBack,
   onClose,
 }: {
@@ -256,6 +380,7 @@ export function HallPanel({
   api: Api
   onSave(s: Settings): void
   onAdd(name: string, light: LightName): void
+  onRestore(s: State): void
   onBringBack(): void
   onClose(): void
 }) {
@@ -263,10 +388,7 @@ export function HallPanel({
     away = state.rooms.filter((r) => r.id !== state.current).reduce((n, r) => n + r.panes.length, 0),
     [sure, setSure] = useState(false)
   useEffect(() => setSure(false), [open])
-  const keys = [
-    ['Ctrl+Alt+R', 'Step into the hall'],
-    ...state.rooms.map((r, i) => [`Ctrl+Alt+${i + 1}`, `Go straight to ${r.name}`]),
-  ]
+  const keys = ['Step into the hall', ...state.rooms.map((r) => `Go straight to ${r.name}`)]
   return (
     <Panel open={open} title="The Hallway" note="How moving between rooms works." onClose={onClose}>
       <Group
@@ -292,24 +414,20 @@ export function HallPanel({
           </div>
         )}
       </Group>
-      <Group title="Keys">
-        <dl>
-          {keys.map(([k, what]) => (
-            <div key={k} className="flex min-h-9 items-center justify-between gap-4">
-              <dt>
-                {what}
-                {state.taken.includes(k) && (
-                  <span className="block text-small text-warn">Another app uses these keys</span>
-                )}
-              </dt>
-              <dd className="flex gap-1">
-                {k.split('+').map((x) => (
-                  <Key key={x}>{x}</Key>
-                ))}
-              </dd>
-            </div>
+      <Group title="Keys" note="Press a key to change it. It works from anywhere in Windows.">
+        <ul>
+          {keys.map((what, i) => (
+            <KeyRow
+              key={what}
+              what={what}
+              value={s.keys[i]}
+              first={FIRST_KEYS[i]}
+              taken={state.taken.includes(s.keys[i])}
+              others={s.keys.filter((_, k) => k !== i)}
+              onChange={(k) => onSave({ ...s, keys: s.keys.map((old, j) => (j === i ? k : old)) })}
+            />
           ))}
-        </dl>
+        </ul>
       </Group>
       <Group title="Moving">
         <Toggle
@@ -325,6 +443,12 @@ export function HallPanel({
           onChange={(hush) => onSave({ ...s, hush })}
         />
         <Toggle
+          label="Show time in each room"
+          note="How long you’ve been there today. It stays on this computer."
+          on={s.clock}
+          onChange={(clock) => onSave({ ...s, clock })}
+        />
+        <Toggle
           label="Start with Windows"
           on={s.autostart}
           onChange={(autostart) => onSave({ ...s, autostart })}
@@ -338,6 +462,7 @@ export function HallPanel({
           onChange={(everywhere) => onSave({ ...s, everywhere })}
         />
       </Group>
+      <Backup api={api} onRestore={onRestore} />
       <Group
         title="Bring Everything Back"
         note={

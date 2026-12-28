@@ -1,6 +1,6 @@
 //! What a room is, and what is written down about it. Field names match src/lib/types.ts.
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LaunchApp {
@@ -52,10 +52,14 @@ pub struct Settings {
     pub hush: bool,
     pub autostart: bool,
     pub everywhere: Vec<LaunchApp>,
+    /// Show how long you've been in each room today.
+    pub clock: bool,
+    /// The key for the hall, then one for each door.
+    pub keys: Vec<String>,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { walk: true, hush: true, autostart: false, everywhere: vec![] }
+        Settings { walk: true, hush: true, autostart: false, everywhere: vec![], clock: true, keys: tidy_keys(&[]) }
     }
 }
 
@@ -73,19 +77,50 @@ pub struct Book {
     pub own_wall: Option<String>,
     /// Windows is shutting down: everything is on screen, but the rooms are still written down for next time.
     pub resting: bool,
+    /// The day that `spent` is about, and the seconds in each room on that day.
+    pub day: String,
+    pub spent: BTreeMap<String, u64>,
 }
 impl Default for Book {
     fn default() -> Self {
         let room = |id: &str, name: &str, light: &str| Room { id: id.into(), name: name.into(), light: light.into(), ..Room::default() };
-        Book { current: "work".into(), rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, resting: false }
+        Book { current: "work".into(), rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, resting: false, day: String::new(), spent: BTreeMap::new() }
     }
 }
 
 pub const MAX_ROOMS: usize = 4;
+
+/// Ctrl or Alt, perhaps with Shift, and then a letter, a number or F1 to F12.
+pub fn valid_key(k: &str) -> bool {
+    let mut parts: Vec<&str> = k.split('+').collect();
+    let Some(last) = parts.pop() else { return false };
+    let plain = last.len() == 1 && last.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    let function = last.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+    (plain || function) && parts.iter().all(|p| ["Ctrl", "Alt", "Shift"].contains(p)) && parts.iter().any(|p| *p != "Shift")
+}
+/// Five usable keys, whatever was on disk. Anything missing, odd or used twice goes back to what it was at first.
+pub fn tidy_keys(chosen: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for i in 0..=MAX_ROOMS {
+        let first = if i == 0 { "Ctrl+Alt+R".to_string() } else { format!("Ctrl+Alt+{i}") };
+        let k = chosen.get(i).filter(|k| valid_key(k) && !out.contains(k));
+        out.push(k.cloned().unwrap_or(first));
+    }
+    out
+}
 impl Book {
     pub fn room(&self, id: &str) -> Option<&Room> {
         self.rooms.iter().find(|r| r.id == id)
     }
+    /// Adds time to a room. A new day starts from nothing.
+    pub fn tally(&mut self, day: &str, seconds: u64) {
+        if self.day != day {
+            self.day = day.into();
+            self.spent.clear();
+        }
+        *self.spent.entry(self.current.clone()).or_default() += seconds;
+    }
+
     pub fn room_mut(&mut self, id: &str) -> Option<&mut Room> {
         self.rooms.iter_mut().find(|r| r.id == id)
     }
@@ -181,6 +216,28 @@ mod tests {
         b.rooms[0].note = "Finish the invoice “today”".into();
         b.save(&path).unwrap();
         assert_eq!(Book::open(&path), b);
+    }
+
+    #[test]
+    fn time_adds_up_by_room_and_starts_again_each_day() {
+        let mut b = Book::default();
+        b.tally("2026-12-27", 15);
+        b.tally("2026-12-27", 15);
+        b.current = "game".into();
+        b.tally("2026-12-27", 15);
+        assert_eq!((b.spent["work"], b.spent["game"]), (30, 15));
+        b.tally("2026-12-28", 15);
+        assert_eq!(b.spent.into_iter().collect::<Vec<_>>(), [("game".to_string(), 15)]);
+    }
+
+    #[test]
+    fn odd_or_doubled_keys_go_back_to_the_first_ones() {
+        assert_eq!(tidy_keys(&[]), ["Ctrl+Alt+R", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4"]);
+        let chosen: Vec<String> = ["Alt+Shift+F12", "Alt+Shift+F12", "Shift+A", "R", "Ctrl+H"].map(String::from).into();
+        assert_eq!(tidy_keys(&chosen), ["Alt+Shift+F12", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+H"]);
+        for bad in ["", "Ctrl+", "Win+R", "Ctrl+Delete", "Ctrl+F13", "Ctrl+r"] {
+            assert!(!valid_key(bad), "{bad}");
+        }
     }
 
     #[test]

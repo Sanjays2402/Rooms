@@ -26,13 +26,19 @@ export interface Room {
   /** Its door opens by itself when a game starts, or when one of these apps does. */
   games: boolean
   calls: LaunchApp[]
+  /** Seconds spent here today. */
+  today: number
 }
 export interface Settings {
   walk: boolean
   hush: boolean
   autostart: boolean
   everywhere: LaunchApp[]
+  clock: boolean
+  /** The key for the hall, then one for each door. */
+  keys: string[]
 }
+export const FIRST_KEYS = ['Ctrl+Alt+R', 'Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3', 'Ctrl+Alt+4']
 export interface State {
   current: string
   rooms: Room[]

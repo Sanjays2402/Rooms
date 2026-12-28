@@ -173,6 +173,53 @@ test('moves a door along the hallway, and its key follows it', async ({ page }) 
   await expect(page.getByRole('region', { name: 'Work' })).toContainText('4 windows waiting')
 })
 
+test('shows the time spent in each room, and can stop', async ({ page }) => {
+  await open(page, '?time')
+  await expect(page.getByRole('region', { name: 'Work' })).toContainText('2 h 11 min today')
+  await expect(page.getByRole('region', { name: 'Game' })).toContainText('42 min today')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('switch', { name: 'Show time in each room' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Work' })).not.toContainText('today')
+})
+
+test('changes a key, refuses a bad one, and puts it back', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const panel = page.getByRole('dialog', { name: 'The Hallway' })
+  await panel.getByRole('button', { name: /change the key for: Step into the hall/ }).click()
+  await page.keyboard.press('h')
+  await expect(panel).toContainText('Hold Ctrl or Alt')
+  await page.keyboard.press('Control+Alt+1')
+  await expect(panel).toContainText('Rooms already uses that one')
+  await page.keyboard.press('Control+Alt+h')
+  await expect(
+    panel.getByRole('button', { name: /^Ctrl ?Alt ?H ?, change the key for: Step into the hall/ }),
+  ).toBeVisible()
+  await panel.getByRole('button', { name: /change the key for: Go straight to Work/ }).click()
+  await page.keyboard.press('Escape') // ends the choosing only
+  await expect(panel).toBeVisible()
+  await panel.getByRole('button', { name: 'Reset the key for: Step into the hall' }).click()
+  await expect(
+    panel.getByRole('button', { name: /^Ctrl ?Alt ?R ?, change the key for: Step into the hall/ }),
+  ).toBeVisible()
+  await phase(page, 'hall')
+})
+
+test('saves a copy, and asks before restoring one', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const panel = page.getByRole('dialog', { name: 'The Hallway' })
+  await panel.getByRole('button', { name: 'Save a Copy…' }).click()
+  await expect(panel).toContainText('Saved.')
+  await panel.getByRole('button', { name: 'Restore from a Copy…' }).click()
+  await expect(panel).toContainText('only restore a file you saved')
+  await panel.getByRole('button', { name: 'Choose a File and Replace' }).click()
+  await expect(panel).toContainText('Restored.')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Restored' })).toBeVisible()
+})
+
 test('brings everything back, and asks before quitting', async ({ page }) => {
   await open(page, '?taken')
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -227,7 +274,7 @@ test('long names and notes stay inside their place', async ({ page }) => {
 for (const colorScheme of ['dark', 'light'] as const)
   test(`has no accessibility problems, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-    await open(page, '?note=Hello&more=1')
+    await open(page, '?note=Hello&more=1&time')
     const check = async (where: string) => {
       await page.waitForTimeout(300)
       const { violations } = await new AxeBuilder({ page }).analyze()

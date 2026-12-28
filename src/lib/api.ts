@@ -10,8 +10,12 @@ export interface Api {
   moveRoom(id: string, by: -1 | 1): Promise<State>
   /** Its windows come to the room you are in. */
   removeRoom(id: string): Promise<State>
-  saveRoom(room: Omit<Room, 'panes'>): Promise<State>
+  saveRoom(room: Omit<Room, 'panes' | 'today'>): Promise<State>
   saveSettings(settings: Settings): Promise<State>
+  /** Saves a copy of the rooms to a file the user picks. False when they change their mind. */
+  exportRooms(): Promise<boolean>
+  /** Replaces the rooms with a copy the user picks. Null when they change their mind. */
+  importRooms(): Promise<State | null>
   /** Opens again what was in this room before a restart. Other rooms do it by themselves when you walk in. */
   reopen(): Promise<State>
   /** Every hidden window comes back at once, whatever room it is in. */
@@ -27,6 +31,7 @@ export interface Api {
   onCall(run: (to: string | null) => void): void
 }
 
+const COPY = [{ name: 'Rooms', extensions: ['json'] }]
 async function desktop(): Promise<Api> {
   const [{ invoke }, { listen }, dialog] = await Promise.all([
     import('@tauri-apps/api/core'),
@@ -42,6 +47,19 @@ async function desktop(): Promise<Api> {
     saveRoom: (room) => invoke('save_room', { room }),
     saveSettings: (settings) => invoke('save_settings', { settings }),
     reopen: () => invoke('reopen'),
+    async exportRooms() {
+      const path = await dialog.save({
+        title: 'Save a copy of your rooms',
+        defaultPath: 'My rooms.json',
+        filters: COPY,
+      })
+      if (path) await invoke('export_rooms', { path })
+      return !!path
+    },
+    async importRooms() {
+      const path = await dialog.open({ title: 'Restore your rooms', filters: COPY })
+      return path ? invoke<State>('import_rooms', { path }) : null
+    },
     bringBack: () => invoke('bring_back'),
     saveWall: (id, png) => invoke('save_wall', { id, png: [...png] }),
     pickPicture: () =>

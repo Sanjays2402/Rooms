@@ -153,12 +153,31 @@ for (let i = 0; i < 100 && (await wall()) !== paper; i++) await wait(50)
 check('Game’s wallpaper goes up again', (await wall()) === paper, await wall())
 execFileSync('taskkill', ['/F', '/PID', String(app.pid)])
 check('killing Rooms brings every window back', await settles(5), `(${await shown()} of 5)`)
-check(
-  'and the user’s own wallpaper',
-  (await until(() => book().own_wall === null)) && !(await wall()).includes('game-paper'),
-  await wall(),
-)
+/** Waits for the user's own wallpaper to be both on screen and no longer written down as borrowed. */
+async function ownWallpaperIsBack() {
+  let now = ''
+  for (let i = 0; i < 60; i++) {
+    now = await wall()
+    if (book().own_wall === null && !now.includes('game-paper')) return [true, now]
+    await wait(250)
+  }
+  return [false, `${now} (written down: ${book().own_wall})`]
+}
+check('and the user’s own wallpaper', ...(await ownWallpaperIsBack()))
 check('and nothing is left written down', book().hidden.length === 0)
+
+// A timing fault can pass once by luck, so the same worst moment is tried a few more times.
+for (let round = 1; round <= 3; round++) {
+  writeFileSync(join(data, 'rooms.json'), JSON.stringify({ ...book(), current: 'work' }))
+  const victim = start()
+  await hallway()
+  await type('2')
+  for (let i = 0; i < 100 && (await wall()) !== paper; i++) await wait(50)
+  execFileSync('taskkill', ['/F', '/PID', String(victim.pid)])
+  const back = await settles(5)
+  const [own, seen] = await ownWallpaperIsBack()
+  check(`killed mid-change again (${round} of 3), all comes back`, back && own, seen)
+}
 
 // Closing in a room, and opening again. Start in Work, where the windows are now on screen.
 writeFileSync(join(data, 'rooms.json'), JSON.stringify({ ...book(), current: 'work' }))

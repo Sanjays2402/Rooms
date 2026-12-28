@@ -365,7 +365,8 @@ impl Core {
     }
     fn undress(b: &mut Book) {
         if let Some(own) = &b.own_wall {
-            if wall::set(own).is_ok() {
+            // Stays written down until it is seen on screen, so the next start tries again.
+            if wall::restore(own) {
                 b.own_wall = None;
             }
         }

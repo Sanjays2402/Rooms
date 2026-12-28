@@ -8,7 +8,7 @@ use windows::{
         Foundation::{CloseHandle, FILETIME, HWND, LPARAM, TRUE},
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
-            Gdi::{DeleteObject, GetDC, GetDIBits, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS},
+            Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, BITMAP, HBITMAP, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS},
         },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_FLAGS_AND_ATTRIBUTES},
         System::SystemInformation::{GetLocalTime, GetTickCount},
@@ -78,7 +78,6 @@ pub fn app_name(exe: &str) -> String {
 
 /// A program's icon as a PNG data address.
 pub fn icon(exe: &str) -> Option<String> {
-    const N: i32 = 32;
     unsafe {
         let path = wide(exe);
         let mut info = SHFILEINFOW::default();
@@ -86,30 +85,55 @@ pub fn icon(exe: &str) -> Option<String> {
         if info.hIcon.is_invalid() {
             return None;
         }
-        let mut parts = ICONINFO::default();
-        let got = GetIconInfo(info.hIcon, &mut parts);
+        let png = png_of(info.hIcon);
         let _ = DestroyIcon(info.hIcon);
-        got.ok()?;
-        let mut head = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: N, biHeight: -N, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
-        let mut px = vec![0u8; (N * N * 4) as usize];
-        let dc = GetDC(None);
-        let rows = GetDIBits(dc, parts.hbmColor, 0, N as u32, Some(px.as_mut_ptr().cast()), &mut head, DIB_RGB_COLORS);
-        ReleaseDC(None, dc);
-        let _ = DeleteObject(parts.hbmColor.into());
-        let _ = DeleteObject(parts.hbmMask.into());
-        if rows == 0 {
+        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png?)))
+    }
+}
+
+/// The icon at its own size. That isn't always 32: on a scaled screen Windows hands out larger ones.
+unsafe fn png_of(icon: HICON) -> Option<Vec<u8>> {
+    let mut parts = ICONINFO::default();
+    GetIconInfo(icon, &mut parts).ok()?;
+    let dc = GetDC(None);
+    let read = || -> Option<(i32, i32, Vec<u8>)> {
+        let mut shape = BITMAP::default();
+        if GetObjectW(parts.hbmColor.into(), size_of::<BITMAP>() as i32, Some((&mut shape as *mut BITMAP).cast())) == 0 {
             return None;
+        }
+        let (w, h) = (shape.bmWidth, shape.bmHeight);
+        if !(1..=256).contains(&w) || !(1..=256).contains(&h) {
+            return None;
+        }
+        let pixels = |bitmap: HBITMAP| {
+            let mut head = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            let mut px = vec![0u8; (w * h * 4) as usize];
+            (GetDIBits(dc, bitmap, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut head, DIB_RGB_COLORS) == h).then_some(px)
+        };
+        let mut px = pixels(parts.hbmColor)?;
+        // Old icons carry no transparency of their own, only a mask that is white where you see through.
+        if px.chunks_exact(4).all(|p| p[3] == 0) {
+            let mask = pixels(parts.hbmMask)?;
+            for (p, m) in px.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+                p[3] = if m[0] == 0 { 255 } else { 0 };
+            }
         }
         for p in px.chunks_exact_mut(4) {
             p.swap(0, 2);
         }
-        let mut out = Vec::new();
-        let mut enc = png::Encoder::new(&mut out, N as u32, N as u32);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header().ok()?.write_image_data(&px).ok()?;
-        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out)))
-    }
+        Some((w, h, px))
+    };
+    let read = read();
+    ReleaseDC(None, dc);
+    let _ = DeleteObject(parts.hbmColor.into());
+    let _ = DeleteObject(parts.hbmMask.into());
+    let (w, h, px) = read?;
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().ok()?.write_image_data(&px).ok()?;
+    Some(out)
 }
 
 unsafe extern "system" fn collect(h: HWND, list: LPARAM) -> BOOL {
@@ -278,4 +302,52 @@ pub fn launch(path: &str) -> bool {
     let (verb, file) = (wide("open"), wide(path));
     let folder = wide(&Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
     unsafe { ShellExecuteW(None, PCWSTR(verb.as_ptr()), PCWSTR(file.as_ptr()), None, PCWSTR(folder.as_ptr()), SW_SHOWNORMAL).0 as isize > 32 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Gdi::CreateBitmap;
+
+    /// An icon with a different colour in each corner, so anything cut off or stretched shows.
+    fn corners(n: i32, alpha: u8) -> (HICON, [[u8; 4]; 4]) {
+        let colours = [[255, 0, 0, alpha], [0, 255, 0, alpha], [0, 0, 255, alpha], [255, 255, 0, alpha]];
+        let px: Vec<u8> = (0..n * n)
+            .flat_map(|i| {
+                let [r, g, b, a] = colours[usize::from(i % n >= n / 2) + 2 * usize::from(i / n >= n / 2)];
+                [b, g, r, a]
+            })
+            .collect();
+        // One bit a pixel, rows padded to two bytes: all zero means all solid.
+        let mask = vec![0u8; (((n + 15) / 16 * 2) * n) as usize];
+        unsafe {
+            let color = CreateBitmap(n, n, 1, 32, Some(px.as_ptr().cast()));
+            let solid = CreateBitmap(n, n, 1, 1, Some(mask.as_ptr().cast()));
+            let icon = CreateIconIndirect(&ICONINFO { fIcon: true.into(), hbmColor: color, hbmMask: solid, ..Default::default() }).unwrap();
+            let _ = DeleteObject(color.into());
+            let _ = DeleteObject(solid.into());
+            (icon, colours)
+        }
+    }
+
+    #[test]
+    fn an_icon_keeps_all_of_itself_at_any_size() {
+        for (n, alpha) in [(32, 255), (48, 255), (64, 255), (48, 0)] {
+            let (icon, colours) = corners(n, alpha);
+            let png = unsafe { png_of(icon) }.unwrap();
+            unsafe {
+                let _ = DestroyIcon(icon);
+            }
+            let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+            let mut px = vec![0; reader.output_buffer_size().unwrap()];
+            let size = reader.next_frame(&mut px).unwrap();
+            assert_eq!((size.width, size.height), (n as u32, n as u32));
+            let at = |x: i32, y: i32| px[((y * n + x) * 4) as usize..][..4].to_vec();
+            for (k, (x, y)) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)].into_iter().enumerate() {
+                let [r, g, b, _] = colours[k];
+                // An icon with no transparency of its own is solid where its mask says so.
+                assert_eq!(at(x, y), [r, g, b, 255], "corner {k} at size {n}, alpha {alpha}");
+            }
+        }
+    }
 }

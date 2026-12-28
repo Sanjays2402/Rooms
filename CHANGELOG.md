@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-27
+
+- Fixed: app icons under the doors were cut off on screens that use display scaling
+
 ## 0.2.0 - 2026-12-27
 
 - In a room, Rooms now uses about 5 MB of memory instead of about 80 MB, because the hallway closes completely. Opening it again takes a moment longer.

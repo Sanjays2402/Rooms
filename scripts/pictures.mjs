@@ -30,7 +30,7 @@ const shoot = async (page, name) => {
 }
 
 await Promise.all([
-  open('dark').then(async (p) => {
+  open('dark', `?time&note=${encodeURIComponent(note)}`).then(async (p) => {
     await p.getByLabel(/A note for/).fill('Send the invoice to Meera')
     await p.getByLabel(/A note for/).blur()
     await shoot(p, 'hallway')
@@ -49,6 +49,28 @@ await Promise.all([
     await p.clock.runFor(600)
     await p.getByRole('radio', { name: 'Reef' }).click()
     await shoot(p, 'arrange')
+  }),
+  open('dark').then(async (p) => {
+    await p.getByRole('button', { name: 'Arrange It' }).click()
+    await p.clock.runFor(600)
+    for (const name of ['Add a File', 'Add a Folder']) await p.getByRole('button', { name }).click()
+    await p.getByRole('button', { name: 'Add a Link' }).click()
+    await p.getByRole('textbox', { name: 'Web address' }).fill('music.example.com')
+    await p.keyboard.press('Enter')
+    await p
+      .getByRole('heading', { name: 'Opens with the Room' })
+      .evaluate((h) => h.scrollIntoView({ block: 'start' }))
+    await p.mouse.move(5, 5)
+    await shoot(p, 'opens')
+  }),
+  open('light', '?time&more=1').then(async (p) => {
+    await p.getByRole('button', { name: 'Settings' }).click()
+    await p.clock.runFor(600)
+    await p.getByRole('table').evaluate((t) => {
+      const list = t.closest('.overflow-y-auto') // only the list, or the panel's title goes too
+      list.scrollTop += t.getBoundingClientRect().top - list.getBoundingClientRect().top - 260
+    })
+    await shoot(p, 'week')
   }),
   open('dark', '?more=1').then(async (p) => {
     await p.keyboard.type('i')

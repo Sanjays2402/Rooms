@@ -7,7 +7,7 @@
 Separate rooms on one Windows PC. Walk out of **Work**, into **Game**, and back again.<br>
 Every window is right where you left it.
 
-**[Download](https://github.com/Sanjays2402/Rooms/releases)** &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [What's new](CHANGELOG.md)
+**[Download for Windows](https://github.com/Sanjays2402/Rooms/releases/latest)** &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [What's new](CHANGELOG.md)
 
 ![Walking from Work into Game](docs/walk.webp)
 
@@ -18,6 +18,12 @@ Every window is right where you left it.
 Your work and your games share one screen. To relax, you close or minimise everything. To get back to work, you find it all again and try to remember where you were.
 
 Rooms gives each part of your day a place of its own. When you leave **Work**, everything stays as you left it, behind a door. When you walk back in, it's all still there.
+
+## Get it
+
+1. Download the [latest version](https://github.com/Sanjays2402/Rooms/releases/latest). The **setup** file installs Rooms. **Rooms.exe** runs without installing.
+2. Open it. Windows may warn you, because Rooms isn't signed yet. Choose **More info**, then **Run anyway**.
+3. Press **Ctrl + Alt + R**.
 
 ## How it works
 
@@ -37,7 +43,7 @@ Step into the hallway and start typing. Rooms finds the window whichever room it
 
 ![Finding a window by typing](docs/find.jpg)
 
-You can also move a window to another room from here, without leaving the one you're in. Or click an app under any door to go straight to it.
+You can also move a window to another room from here, without leaving the one you're in. Or click an app under another door to go straight to it.
 
 ## Let games open the door
 
@@ -53,9 +59,13 @@ Start with Work and Game. Add up to two more, such as Movie or Study.
 
 ## Make each room yours
 
-Give a room its own light, wallpaper, light or dark mode, volume, speakers or headset, and the apps, files, folders and links that open when you walk in. It can also keep the screen on, for films or games with a controller.
+Give a room its own light, wallpaper, volume, and speakers or headset. It can switch Windows to dark mode, or keep the screen on for a film. When you leave, your own wallpaper and light or dark mode come back.
 
 ![Choosing a light for the Game room](docs/arrange.jpg)
+
+Choose the apps, files, folders and links that open with it.
+
+![A game launcher, a file, a folder and a link that open with the Game room](docs/opens.jpg)
 
 By day, the hallway is bright. It follows the light or dark setting in Windows.
 
@@ -78,11 +88,13 @@ You can move a door along the hallway in **Arrange It**, and its key moves with 
 
 Each door shows how long you've been in that room today. It stops counting when you step away, and you can switch it off. **Settings** shows your whole week.
 
+![Time in each room over the last seven days](docs/week.jpg)
+
 ## Back up, or move to another computer
 
 In **Settings**, save a copy of your rooms, notes and settings to a file. Restore it later, or on another PC. Only restore a file you saved yourself, because rooms can open apps.
 
-## From a Shortcut or Script
+## From a shortcut or script
 
 Rooms understands three flags. They work whether Rooms is already running or not, so a Stream Deck button, a desktop shortcut or Task Scheduler can drive it.
 
@@ -101,11 +113,13 @@ Rooms.exe --back
 ## Good to know
 
 - **Nothing is ever closed.** Rooms only hides windows. If it stops unexpectedly, it's built to bring them all back.
-- **It gets out of the way while you play or work.** The hallway closes completely once you're in a room, and opens again when you ask.
+- **It gets out of the way while you play or work.** The hallway closes completely once you're in a room, so Rooms uses only about 5 MB of memory. It opens again when you ask.
 - **Everything stays on your computer.** There's no account, and nothing is sent anywhere.
 - **Music or chat can stay with you.** Choose apps that are in every room.
 - **Some windows can't be put away,** such as apps running as administrator. Rooms tells you which ones stayed.
 - **After a restart,** a room's apps open again, and so do your File Explorer folders. Other apps may not open at the same page. Apps from the Microsoft Store don't reopen.
 - **It works on Windows,** and it's an early version.
 
-The pictures show made-up windows. Want to build it or change it? See [Working on Rooms](docs/DEVELOPMENT.md).
+The pictures show made-up windows. Want to help? Start with [Helping with Rooms](CONTRIBUTING.md).
+
+Rooms is free to use, change and share under the [MIT License](LICENSE).

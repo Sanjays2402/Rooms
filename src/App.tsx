@@ -1,11 +1,12 @@
 import { animate, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Settings as Gear } from 'lucide-react'
+import { ArrowLeft, Search, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Api } from './lib/api'
 import { choosing, spent } from './lib/keys'
 import { LIGHTS, type Room, type State } from './lib/types'
 import { doorBox, doorsFor, EYE, Hall, homeFor, light, type Light, type Vec3, type View } from './scene/hall'
-import { AppIcon, Button, cx, Key } from './ui/kit'
+import { Find } from './ui/find'
+import { AppIcon, Button, cx, Key, Tip } from './ui/kit'
 import { HallPanel, RoomPanel } from './ui/panels'
 
 const OPEN = 1.3,
@@ -40,7 +41,8 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
   const [phase, setPhase] = useState<Phase>('away'),
     [chosen, setChosen] = useState(beside(here)),
     [peek, setPeek] = useState<number | null>(null),
-    [panel, setPanel] = useState<'room' | 'hall' | null>(null),
+    [panel, setPanel] = useState<'room' | 'hall' | 'find' | null>(null),
+    [words, setWords] = useState(''),
     [problem, setProblem] = useState(''),
     [carry, setCarry] = useState<string[]>([]),
     [note, setNote] = useState(state.rooms[here].note)
@@ -128,9 +130,10 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     if (phase !== 'hall') return
     const run = move(
       {
-        cam: panel
-          ? [panel === 'room' ? doors[chosen] * 0.75 + home[2] * 0.12 : home[2] * 0.2, EYE, home[2]]
-          : home,
+        cam:
+          panel && panel !== 'find'
+            ? [panel === 'room' ? doors[chosen] * 0.75 + home[2] * 0.12 : home[2] * 0.2, EYE, home[2]]
+            : home,
       },
       0.5,
     )
@@ -138,7 +141,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
   }, [phase, panel, chosen, move, doors, home])
 
   const leave = useCallback(
-    async (to: string) => {
+    async (to: string, focus: string | null = null) => {
       const { state: s, note: written, carry: along } = live.current,
         doors = doorsFor(s.rooms.length),
         from = s.rooms.findIndex((r) => r.id === s.current),
@@ -179,7 +182,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       }
       await fade(0, still ? 0.1 : 0.24)
       setPhase('away')
-      await api.gone()
+      await api.gone(focus)
     },
     [api, change, fade, move, setState, still],
   )
@@ -229,16 +232,39 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const find = useCallback((first: string) => {
+    setWords(first)
+    setPanel('find')
+    live.current.panel = 'find' // at once, for whoever types quickly
+  }, [])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const { phase, panel, state } = live.current
+      if (
+        phase === 'hall' &&
+        panel === 'find' &&
+        e.target === document.body &&
+        e.key.length === 1 &&
+        !e.ctrlKey
+      ) {
+        // Typed before the box had the keyboard. No letter is lost.
+        e.preventDefault()
+        return setWords((w) => w + e.key)
+      }
       if (phase !== 'hall' || panel) return
       const typing = (e.target as HTMLElement).tagName === 'TEXTAREA'
       if (e.key === 'Escape') {
         e.preventDefault()
         void leave(state.current)
       } else if (typing) return
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      else if (e.ctrlKey && e.code === 'KeyF') {
+        e.preventDefault()
+        find('')
+      } else if (/^\p{L}$/u.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // Just start typing: the letter is the first of what you're looking for.
+        e.preventDefault()
+        find(e.key)
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         const at = document.activeElement?.getAttribute('data-door'),
           from = at ? +at : state.rooms.findIndex((r) => r.id === state.current),
@@ -248,7 +274,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [leave])
+  }, [leave, find])
 
   /** Shows a change at once and builds it on the newest state, so two quick ones can't undo each other. */
   const saves = useRef(0)
@@ -269,6 +295,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       void paint(lightOf(room)).then((png) => api.saveWall(id, png))
   }
   const target = state.rooms[chosen] ?? state.rooms[beside(here)],
+    timed = state.settings.clock && state.rooms.some((r) => spent(r.today)),
     ready = phase === 'hall'
 
   return (
@@ -290,8 +317,11 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
         {state.rooms.map((r, i) => (
           <Doorway
             key={r.id}
-            {...{ room: state.settings.clock ? r : { ...r, today: 0 }, index: i, view, size }}
+            {...{ room: r, index: i, view, size, timed }}
             here={i === here}
+            chosen={r === target}
+            onGo={(pane) => leave(r.id, pane)}
+            onMore={() => find(r.name)}
             onLook={(on) => {
               setPeek(on && i !== here ? i : null)
               if (on && i !== here) setChosen(i)
@@ -336,10 +366,16 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
                 Arrange It
               </Button>
             </div>
-            <Button look="bare" className="-mr-3 justify-self-end" onClick={() => setPanel('hall')}>
-              <Gear size={18} aria-hidden="true" />
-              Settings
-            </Button>
+            <div className="-mr-3 flex items-center justify-self-end">
+              <Button look="bare" onClick={() => find('')}>
+                <Search size={18} aria-hidden="true" />
+                Find a Window
+              </Button>
+              <Button look="bare" onClick={() => setPanel('hall')}>
+                <Gear size={18} aria-hidden="true" />
+                Settings
+              </Button>
+            </div>
           </footer>
         )}
         <p
@@ -349,6 +385,29 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
           {problem}
         </p>
       </main>
+      <Find
+        open={panel === 'find'}
+        words={words}
+        onWords={setWords}
+        state={state}
+        onGo={(room, pane) => leave(room, pane)}
+        onMove={async (pane, to) => {
+          const title = state.rooms.flatMap((r) => r.panes).find((p) => p.id === pane)?.title
+          try {
+            const { state: next, stuck } = await api.moveWindows([pane], to)
+            live.current.state = next
+            setState(next)
+            setCarry((c) => c.filter((x) => x !== pane))
+            if (stuck.length) return `${title} stayed here. Windows doesn’t let Rooms move it.`
+            return to === next.current
+              ? `${title} is here now.`
+              : `${title} is in ${next.rooms.find((r) => r.id === to)!.name} now.`
+          } catch (e) {
+            return e instanceof Error ? e.message : String(e)
+          }
+        }}
+        onClose={() => setPanel(null)}
+      />
       <RoomPanel
         room={panel === 'room' ? target : null}
         at={target ? state.rooms.findIndex((r) => r.id === target.id) : 0}
@@ -411,8 +470,12 @@ function Doorway({
   room,
   index,
   here,
+  chosen,
+  timed,
   view,
   size,
+  onGo,
+  onMore,
   onLook,
   onEnter,
   onReopen,
@@ -422,8 +485,14 @@ function Doorway({
   room: Room
   index: number
   here: boolean
+  /** The door that Enter and Arrange It are about. */
+  chosen: boolean
+  /** Some room has a time to show, so every room keeps a line for it and the names stay level. */
+  timed: boolean
   view: View
   size: Size
+  onGo(pane: string): void
+  onMore(): void
   onLook(on: boolean): void
   onEnter(): void
   onReopen(): void
@@ -444,16 +513,35 @@ function Doorway({
           ? `${plural(back, 'app')} will reopen`
           : 'Empty',
     time = spent(room.today)
-  const apps = [...Map.groupBy(room.panes, (p) => p.app).values()]
+  const apps = [...Map.groupBy(room.panes, (p) => p.app).values()],
+    // As many icons as fit before they would meet the ones under the next door.
+    apart = (view.doors[1] - view.doors[0]) * box.scale,
+    tight = apart < 260,
+    fit = Math.min(7, Math.floor((apart - 8) / (tight ? 38 : 46))),
+    some = apps.length > fit ? apps.slice(0, fit - 1) : apps,
+    icon = tight ? 24 : 28,
+    tile = cx(
+      'grid place-items-center rounded-control transition-[translate,background-color,box-shadow] duration-200 ease-settle',
+      tight ? 'size-9' : 'size-11',
+    )
   return (
     <section aria-label={room.name}>
       <div
         className="absolute w-80 -translate-x-1/2 -translate-y-full text-center"
         style={{ left: box.left + box.width / 2, top: box.top - box.scale * 0.13 }}
       >
-        <h2 className="truncate text-sign font-medium tracking-[-0.015em]">{room.name}</h2>
+        <h2
+          className={cx(
+            'truncate text-sign font-medium tracking-[-0.015em] transition-colors duration-200',
+            !here && !chosen && 'text-quiet',
+          )}
+        >
+          {room.name}
+        </h2>
         <p className="mt-1 text-quiet">{status}</p>
-        {time && <p className="text-small text-quiet tabular-nums">{time} today</p>}
+        {timed && (
+          <p className="min-h-[1.4em] text-small text-quiet tabular-nums">{time && `${time} today`}</p>
+        )}
       </div>
       <button
         type="button"
@@ -480,39 +568,60 @@ function Doorway({
       )}
       <ul
         aria-label={`Apps in ${room.name}`}
-        className="absolute flex -translate-x-1/2 items-center gap-1 text-ink"
-        style={{ left: box.left + box.width / 2, top: box.top + box.height + box.scale * 0.1 }}
+        className="absolute flex -translate-x-1/2 items-center gap-0.5 text-ink"
+        style={{ left: box.left + box.width / 2, top: box.top + box.height + box.scale * 0.07 }}
       >
-        {apps.slice(0, 6).map((list) => {
+        {some.map((list) => {
           const [p] = list,
             ids = list.map((x) => x.id),
-            on = ids.every((x) => carry.includes(x))
+            on = ids.every((x) => carry.includes(x)),
+            titles = list.slice(0, 5).map((x) => x.title)
           return (
             <li key={p.app}>
               {here ? (
-                <button
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`Take ${p.app} with you`}
-                  title={`Take ${p.app} with you`}
-                  onClick={() => onCarry(ids)}
-                  className={cx(
-                    'grid size-9 place-items-center rounded-control transition-[translate,background-color,box-shadow] duration-200 ease-settle',
-                    on ? '-translate-y-1.5 bg-solid/15 shadow-[0_0_0_1.5px_var(--ink)]' : 'hover:bg-solid/10',
-                  )}
-                >
-                  <AppIcon icon={p.icon} />
-                </button>
+                <Tip title={on ? `${p.app} comes with you` : `Take ${p.app} with you`} lines={titles}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={`Take ${p.app} with you`}
+                    onClick={() => onCarry(ids)}
+                    className={cx(
+                      tile,
+                      on
+                        ? '-translate-y-1.5 bg-solid/15 shadow-[0_0_0_1.5px_var(--ink)]'
+                        : 'hover:bg-solid/10',
+                    )}
+                  >
+                    <AppIcon icon={p.icon} size={icon} />
+                  </button>
+                </Tip>
               ) : (
-                <span title={p.title} className="grid size-9 place-items-center">
-                  <AppIcon icon={p.icon} />
-                  <span className="sr-only">{p.app}</span>
-                </span>
+                <Tip title={`Go to ${p.app}`} lines={titles}>
+                  <button
+                    type="button"
+                    aria-label={`Go to ${p.app} in ${room.name}`}
+                    onClick={() => onGo(p.id)}
+                    className={cx(tile, 'hover:bg-solid/10')}
+                  >
+                    <AppIcon icon={p.icon} size={icon} />
+                  </button>
+                </Tip>
               )}
             </li>
           )
         })}
-        {apps.length > 6 && <li className="text-small tabular-nums">+{apps.length - 6}</li>}
+        {apps.length > some.length && (
+          <li>
+            <button
+              type="button"
+              aria-label={`+${apps.length - some.length}, show every window in ${room.name}`}
+              onClick={onMore}
+              className={cx(tile, 'text-small font-medium tabular-nums hover:bg-solid/10')}
+            >
+              +{apps.length - some.length}
+            </button>
+          </li>
+        )}
         {here && !!back && (
           <li>
             <Button onClick={onReopen}>Reopen {plural(back, 'app')} from before the restart</Button>

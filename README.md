@@ -31,6 +31,14 @@ Rooms gives each part of your day a place of its own. When you leave **Work**, e
 
 **Need something with you?** Click an app under your door before you go, and its window comes along.
 
+## Find any window
+
+Step into the hallway and start typing. Rooms finds the window whichever room it's in, and **Enter** takes you to it.
+
+![Finding a window by typing](docs/find.jpg)
+
+You can also move a window to another room from here, without leaving the one you're in. Or click an app under any door to go straight to it.
+
 ## Let games open the door
 
 Switch on **When a game starts** for your Game room. Start a game and your work is put away behind it. Close the game and you walk back to where you were.
@@ -59,6 +67,7 @@ By day, the hallway is bright. It follows the light or dark setting in Windows.
 |---|---|
 | **Ctrl + Alt + R** | Step into the hallway |
 | **Ctrl + Alt + 1** to **4** | Go straight to that room, left to right |
+| **Any letter** | Find a window, once you're in the hallway |
 | **Esc** | Go back to where you were |
 
 You can move a door along the hallway in **Arrange It**, and its key moves with it. Don't like a key? Open **Settings**, press the one you want to change, and press your own.

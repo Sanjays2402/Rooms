@@ -50,6 +50,10 @@ await Promise.all([
     await p.getByRole('radio', { name: 'Reef' }).click()
     await shoot(p, 'arrange')
   }),
+  open('dark', '?more=1').then(async (p) => {
+    await p.keyboard.type('i')
+    await shoot(p, 'find')
+  }),
 ])
 
 // The walk, one frame at a time, so that it is smooth whatever this computer is doing.

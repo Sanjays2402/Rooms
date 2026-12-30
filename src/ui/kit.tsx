@@ -4,8 +4,9 @@ import { RadioGroup } from '@base-ui/react/radio-group'
 import { Select } from '@base-ui/react/select'
 import { Slider } from '@base-ui/react/slider'
 import { Switch } from '@base-ui/react/switch'
+import { Tooltip } from '@base-ui/react/tooltip'
 import { AppWindow, Check, ChevronDown, X } from 'lucide-react'
-import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useId, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -42,6 +43,33 @@ export const AppIcon = ({ icon, size = 20 }: { icon: string | null; size?: numbe
   ) : (
     <AppWindow size={size} strokeWidth={1.5} aria-hidden="true" />
   )
+
+/** A few words about a small button, while you point at it or reach it with the keyboard. */
+export const Tip = ({
+  title,
+  lines,
+  children,
+}: {
+  title: string
+  lines?: string[]
+  children: ReactElement
+}) => (
+  <Tooltip.Root>
+    <Tooltip.Trigger delay={250} render={children} />
+    <Tooltip.Portal>
+      <Tooltip.Positioner sideOffset={8} side="bottom" className="z-10">
+        <Tooltip.Popup className="max-w-72 rounded-control bg-panel px-3 py-2 text-small text-ink shadow-[0_0_0_1px_var(--panel-edge),0_12px_28px_-12px_rgb(0_0_0/0.55)] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
+          <p className="font-medium">{title}</p>
+          {lines?.map((l, i) => (
+            <p key={i} className="truncate text-quiet">
+              {l}
+            </p>
+          ))}
+        </Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
+)
 
 export function Panel({
   open,

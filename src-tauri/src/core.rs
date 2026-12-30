@@ -102,7 +102,7 @@ impl Core {
             return self.save(&b).map(|_| vec![]);
         }
         let mut leaving = desk::open_windows(&from, &b.settings.everywhere);
-        leaving.retain(|w| !carry.contains(&desk::root(w)));
+        leaving.retain(|w| !desk::among(w, carry));
         let undo = b.clone();
         b.hidden.retain(|h| !leaving.iter().any(|w| w.hwnd == h.hwnd));
         b.hidden.extend(leaving.iter().cloned());
@@ -133,6 +133,48 @@ impl Core {
                 }
             }
         });
+        let mut names: Vec<_> = stuck.into_iter().filter(|w| w.main).map(|w| w.app).collect();
+        names.dedup();
+        Ok(names)
+    }
+
+    /// Moves windows to another room while you stay where you are. Returns the ones that wouldn't be put away.
+    pub fn move_windows(&self, ids: &[isize], to: &str) -> Result<Vec<String>, String> {
+        sound::com();
+        let mut b = self.book.lock().unwrap();
+        if b.room(to).is_none() {
+            return Err("That room doesn’t exist.".into());
+        }
+        b.forget_dead(desk::alive, false);
+        let mut stuck = vec![];
+        if to == b.current {
+            let coming: Vec<_> = b.hidden.iter().filter(|w| desk::among(w, ids)).cloned().collect();
+            let late = desk::show(&coming);
+            // As when walking in: written down until it is really on screen.
+            b.hidden.retain(|w| !coming.contains(w) || late.contains(w));
+            if !late.is_empty() {
+                self.quiet(&mut b);
+                self.save(&b)?;
+                return Err("That window isn’t answering, so it stayed where it was. Try again in a moment.".into());
+            }
+        } else {
+            let mut leaving = desk::open_windows(to, &[]);
+            leaving.retain(|w| desk::among(w, ids));
+            let undo = b.clone();
+            for w in b.hidden.iter_mut().filter(|w| desk::among(w, ids)) {
+                w.room = to.into();
+            }
+            b.hidden.retain(|h| !leaving.iter().any(|w| w.hwnd == h.hwnd));
+            b.hidden.extend(leaving.iter().cloned());
+            if let Err(e) = self.save(&b) {
+                *b = undo;
+                return Err(e);
+            }
+            stuck = desk::hide(&leaving);
+            b.hidden.retain(|w| !stuck.contains(w));
+        }
+        self.quiet(&mut b);
+        self.save(&b)?;
         let mut names: Vec<_> = stuck.into_iter().filter(|w| w.main).map(|w| w.app).collect();
         names.dedup();
         Ok(names)
@@ -403,10 +445,20 @@ impl Core {
             let _ = self.save(&b);
         }
     }
-    pub fn focus_front(&self) {
-        let current = self.book.lock().unwrap().current.clone();
+    /// Gives the keyboard to the window asked for, if it is here, or else to the one in front.
+    pub fn focus(&self, wanted: Option<isize>) {
+        let current = self.current();
         thread::sleep(Duration::from_millis(30));
-        desk::focus_front(&desk::open_windows(&current, &[]));
+        let here = desk::open_windows(&current, &[]);
+        match here.iter().find(|w| Some(w.hwnd) == wanted) {
+            Some(w) => desk::focus(w),
+            None => desk::focus_front(&here),
+        }
+    }
+    /// Every room in order, as (id, name, whether you are in it).
+    pub fn doors(&self) -> Vec<(String, String, bool)> {
+        let b = self.book.lock().unwrap();
+        b.rooms.iter().map(|r| (r.id.clone(), r.name.clone(), r.id == b.current)).collect()
     }
 }
 

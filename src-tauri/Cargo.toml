@@ -1,6 +1,6 @@
 [package]
 name = "rooms"
-version = "0.2.1"
+version = "0.3.0"
 description = "Leave a room and come back to it exactly as it was"
 edition = "2021"
 

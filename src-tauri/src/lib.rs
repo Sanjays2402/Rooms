@@ -18,7 +18,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -32,6 +32,8 @@ struct App {
     core: Arc<Core>,
     taken: Mutex<Vec<String>>,
     page: Mutex<Page>,
+    /// The rooms as the tray menu now lists them.
+    told: Mutex<Vec<(String, String, bool)>>,
     /// Held while the hallway is opened or closed, so the two can't cross. The main thread never takes it, because
     /// whoever holds it may be waiting on the main thread.
     door: Mutex<()>,
@@ -60,7 +62,9 @@ async fn work<T: Send + 'static>(app: &AppHandle, run: impl FnOnce(&App) -> T + 
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
         a.pulse.fetch_add(1, Ordering::Relaxed);
-        run(&a)
+        let answer = run(&a);
+        retell(&app);
+        answer
     })
     .await
     .map_err(|e| e.to_string())
@@ -144,12 +148,18 @@ async fn bring_back(app: AppHandle) -> Reply<State> {
     work(&app, |a| a.core.bring_back().map(|_| view(a))).await?
 }
 #[tauri::command]
-async fn gone(app: AppHandle) -> Reply<()> {
+async fn move_windows(app: AppHandle, ids: Vec<String>, to: String) -> Reply<Arrival> {
+    let ids: Vec<isize> = ids.iter().filter_map(|c| c.parse().ok()).collect();
+    work(&app, move |a| a.core.move_windows(&ids, &to).map(|stuck| Arrival { state: view(a), stuck })).await?
+}
+/// `focus` is the window to bring forward, if one was asked for.
+#[tauri::command]
+async fn gone(app: AppHandle, focus: Option<String>) -> Reply<()> {
     if let Some(w) = app.get_webview_window("hall") {
         let _ = w.hide();
     }
     close_soon(&app);
-    work(&app, |a| a.core.focus_front()).await
+    work(&app, move |a| a.core.focus(focus.and_then(|f| f.parse().ok()))).await
 }
 #[tauri::command]
 async fn quit(app: AppHandle) -> Reply<()> {
@@ -347,9 +357,37 @@ fn act(app: &AppHandle, want: Ask) {
     }
 }
 
+/// The tray menu: every room by name, and then the rest.
+fn menu(app: &AppHandle, doors: &[(String, String, bool)]) -> tauri::Result<Menu<Wry>> {
+    let item = |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, text, on, None::<&str>);
+    let menu = Menu::new(app)?;
+    for (id, name, here) in doors {
+        // A single & would underline the next letter instead of showing.
+        let name = name.replace('&', "&&");
+        let text = if *here { format!("{name} (you’re here)") } else { format!("Go to {name}") };
+        menu.append(&item(&format!("room:{id}"), &text, !here)?)?;
+    }
+    menu.append_items(&[&PredefinedMenuItem::separator(app)?, &item("hall", "Step into the Hall", true)?, &item("back", "Bring Every Window Back", true)?, &PredefinedMenuItem::separator(app)?, &item("quit", "Quit Rooms", true)?])?;
+    Ok(menu)
+}
+/// Keeps the tray menu true after rooms are added, renamed or walked into.
+fn retell(app: &AppHandle) {
+    let a = app.state::<App>();
+    let doors = a.core.doors();
+    let mut told = a.told.lock().unwrap();
+    if *told == doors {
+        return;
+    }
+    if let (Some(t), Ok(m)) = (app.tray_by_id("main"), menu(app, &doors)) {
+        if t.set_menu(Some(m)).is_ok() {
+            *told = doors;
+        }
+    }
+}
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
-    let menu = Menu::with_items(app, &[&item("hall", "Step into the Hall")?, &item("back", "Bring Every Window Back")?, &PredefinedMenuItem::separator(app)?, &item("quit", "Quit Rooms")?])?;
+    let doors = app.state::<App>().core.doors();
+    let menu = menu(app, &doors)?;
+    *app.state::<App>().told.lock().unwrap() = doors;
     let mut t = TrayIconBuilder::with_id("main")
         .tooltip("Rooms")
         .menu(&menu)
@@ -361,7 +399,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 thread::spawn(move || core.bring_back());
             }
             "quit" => leave_for_good(app),
-            _ => {}
+            other => {
+                if let Some(id) = other.strip_prefix("room:") {
+                    call(app, Some(id.to_string()));
+                }
+            }
         })
         .on_tray_icon_event(|t, e| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
@@ -413,6 +455,7 @@ fn came_forward(app: AppHandle, window: isize) {
     }
     let Some((mut pid, exe)) = desk::program_of(window) else { return };
     let Some(trip) = a.core.follow(&exe) else { return };
+    retell(&app);
     unsafe {
         let _ = SetForegroundWindow(HWND(window as *mut _));
     }
@@ -527,7 +570,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![state, enter, move_room, add_room, remove_room, save_room, save_wall, save_settings, export_rooms, import_rooms, reopen, bring_back, gone, quit, ready])
+        .invoke_handler(tauri::generate_handler![state, enter, move_windows, move_room, add_room, remove_room, save_room, save_wall, save_settings, export_rooms, import_rooms, reopen, bring_back, gone, quit, ready])
         .setup(|app| {
             let folder = folder();
             std::fs::create_dir_all(&folder)?;
@@ -553,7 +596,7 @@ pub fn run() {
                     }
                 }
             };
-            app.manage(App { core, taken: Mutex::default(), page: Mutex::default(), door: Mutex::default(), visit: AtomicU64::new(0), pulse: AtomicU64::new(0) });
+            app.manage(App { core, taken: Mutex::default(), page: Mutex::default(), told: Mutex::default(), door: Mutex::default(), visit: AtomicU64::new(0), pulse: AtomicU64::new(0) });
             if let Some(to) = opening {
                 call(app.handle(), to);
             }

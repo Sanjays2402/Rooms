@@ -123,6 +123,82 @@ test('takes a window along to the next room', async ({ page }) => {
   )
 })
 
+const focused = (page: Page) => page.evaluate(() => (window as unknown as { focused: string }).focused)
+
+test('finds a window by typing, and walks to it', async ({ page }) => {
+  await open(page)
+  await page.keyboard.type('friends') // at once: no letter may be lost while the box opens
+  const find = page.getByRole('dialog', { name: 'Find a Window' })
+  await expect(find.getByRole('textbox')).toHaveValue('friends')
+  await expect(find.getByRole('listitem')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await phase(page, 'away')
+  expect(await focused(page)).toBe('6')
+  await call(page, null)
+  await phase(page, 'hall')
+  await here(page, 'Game')
+  await page.keyboard.press('Control+f')
+  await find.getByRole('textbox').fill('zzz')
+  await expect(find).toContainText('No window has that name.')
+  await page.keyboard.press('Enter') // nothing to go to
+  await page.keyboard.press('Escape')
+  await expect(find).toHaveCount(0)
+  await phase(page, 'hall') // Escape closed the box, not the hallway
+})
+
+test('goes through the windows with the arrow keys', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Find a Window' }).click()
+  const find = page.getByRole('dialog', { name: 'Find a Window' })
+  await expect(find.getByRole('listitem')).toHaveCount(6)
+  await page.keyboard.press('ArrowDown')
+  await expect(find.getByRole('button', { name: /^Invoices/ })).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect(find.getByRole('textbox')).toBeFocused()
+})
+
+test('moves windows between rooms without leaving', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Find a Window' }).click()
+  const find = page.getByRole('dialog', { name: 'Find a Window' })
+  await find.getByRole('button', { name: 'Move Library to another room' }).click()
+  await page.getByRole('menuitem', { name: 'Bring Here' }).click()
+  await expect(find.getByRole('status')).toHaveText('Library is here now.')
+  await find.getByRole('button', { name: 'Move Inbox to another room' }).click()
+  await page.getByRole('menuitem', { name: 'Move to Game' }).click()
+  await expect(find.getByRole('status')).toHaveText('Inbox is in Game now.')
+  await page.keyboard.press('Escape')
+  await here(page, 'Work')
+  await expect(page.getByRole('button', { name: 'Take Library with you' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Go to Mail in Game' })).toBeVisible()
+})
+
+test('goes straight to an app behind another door', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Go to Chat in Game' }).click()
+  await phase(page, 'away')
+  expect(await focused(page)).toBe('6')
+})
+
+test('shows every window when there are too many for the floor', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 })
+  await open(page, '?many&more=2')
+  const box = async (name: string) => (await page.getByRole('list', { name }).boundingBox())!
+  const [work, game] = [await box('Apps in Work'), await box('Apps in Game')]
+  expect(work.x + work.width).toBeLessThanOrEqual(game.x)
+  await page.getByRole('button', { name: /show every window in Work/ }).click()
+  await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(9)
+})
+
+test('names stay level when only some rooms have a time', async ({ page }) => {
+  await open(page, '?time&more=2')
+  const tops = await page
+    .locator('main h2')
+    .evaluateAll((all) => all.map((h) => Math.round(h.getBoundingClientRect().top)))
+  expect(new Set(tops).size).toBe(1)
+})
+
 test('adds rooms until the hallway is full, and removes one', async ({ page }) => {
   await open(page)
   for (const name of ['Movie', 'Study']) {
@@ -275,9 +351,9 @@ for (const colorScheme of ['dark', 'light'] as const)
   test(`has no accessibility problems, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
     await open(page, '?note=Hello&more=1&time')
-    const check = async (where: string) => {
+    const check = async (where: string, skip: string[] = []) => {
       await page.waitForTimeout(300)
-      const { violations } = await new AxeBuilder({ page }).analyze()
+      const { violations } = await new AxeBuilder({ page }).disableRules(skip).analyze()
       expect(violations.map((v) => `${where}: ${v.id} ${v.nodes[0].target}`)).toEqual([])
     }
     await check('hall')
@@ -286,4 +362,9 @@ for (const colorScheme of ['dark', 'light'] as const)
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Settings' }).click()
     await check('settings')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Find a Window' }).click()
+    await check('find')
+    await page.getByRole('button', { name: 'Move Library to another room' }).click()
+    await check('move menu', ['region']) // an open menu stands outside the page's landmarks
   })

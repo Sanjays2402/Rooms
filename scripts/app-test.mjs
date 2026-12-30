@@ -34,7 +34,7 @@ async function ps(script) {
   return answer
 }
 await ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.IntPtr e); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);'`)
+Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.IntPtr e); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);'`)
 const photo = (name) =>
   ps(`$b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height
 [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size)
@@ -266,6 +266,25 @@ check(
   (await ps(`[U.W]::IsWindowVisible([U.W]::FindWindow([NullString]::Value, 'Rooms'))`)) === 'True',
 )
 await photo('app-9-own-key')
+
+// Finds a window in another room by typing its name, and goes to it.
+await type('2')
+check('back in Game before looking for a window', await arrives('game', 0), await where())
+await again()
+await hallway()
+await type('minimised')
+await wait(1000)
+await photo('app-10-find')
+await type('{ENTER}')
+check('finding a window walks to its room', await arrives('work', 5), await where())
+const front = () =>
+  ps(
+    `$s=New-Object Text.StringBuilder 200; [void][U.W]::GetWindowText([U.W]::GetForegroundWindow(),$s,200); $s.ToString()`,
+  )
+let ahead = ''
+for (let i = 0; i < 40 && (ahead = await front()) !== 'Minimised'; i++) await wait(250)
+check('and brings that window to the front', ahead === 'Minimised', `(${ahead})`)
+await photo('app-11-found')
 check(
   'time is counted for the rooms',
   Object.values(book().spent ?? {}).some((s) => s > 0),

@@ -150,6 +150,32 @@ fn work_path(p: &Panes) -> String {
 }
 
 #[test]
+fn windows_move_between_rooms_while_you_stay() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let before = p.look();
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    let hidden = || p.mine(Book::open(&dir.path().join("rooms.json")).hidden);
+    let shown = || p.look().iter().map(|l| l.0).collect::<Vec<_>>();
+    core.move_windows(&[p.1[0]], "game").unwrap();
+    assert_eq!(core.current(), "work");
+    assert_eq!(shown(), [false, false, true, true, true], "the window and its dialog went, and nothing else");
+    assert!(hidden().len() == 2 && hidden().iter().all(|w| w.room == "game"));
+    // From one room to another that you are in neither of.
+    core.add_room("Movie", "rose").unwrap();
+    let movie = core.room_at(2).unwrap();
+    core.move_windows(&[p.1[0]], &movie).unwrap();
+    assert!(hidden().len() == 2 && hidden().iter().all(|w| w.room == movie));
+    core.move_windows(&[p.1[0]], "work").unwrap();
+    assert_eq!(p.look(), before);
+    assert!(hidden().is_empty());
+    assert!(core.move_windows(&[p.1[0]], "nowhere").is_err());
+    core.close();
+}
+
+#[test]
 fn restoring_a_copy_brings_every_window_back_first() {
     if !allowed() { return }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

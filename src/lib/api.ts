@@ -5,6 +5,8 @@ export interface Api {
   state(): Promise<State>
   /** Puts away one room's windows and brings back the other's. Windows in `carry` come along. */
   enter(id: string, note: string | null, carry: string[]): Promise<Arrival>
+  /** Moves windows to another room, while you stay in this one. */
+  moveWindows(ids: string[], to: string): Promise<Arrival>
   addRoom(name: string, light: LightName): Promise<State>
   /** Moves a door one place left (-1) or right (+1). Its key follows the door. */
   moveRoom(id: string, by: -1 | 1): Promise<State>
@@ -24,8 +26,8 @@ export interface Api {
   saveWall(id: string, png: Uint8Array): Promise<void>
   pickPicture(): Promise<string | null>
   pickApp(): Promise<LaunchApp | null>
-  /** The hallway has faded out and its window can go. */
-  gone(): Promise<void>
+  /** The hallway has faded out and its window can go. `focus` is the window to bring forward. */
+  gone(focus: string | null): Promise<void>
   quit(): Promise<void>
   /** The key was pressed: step out into the hall, or walk straight to a room. */
   onCall(run: (to: string | null) => void): void
@@ -41,6 +43,7 @@ async function desktop(): Promise<Api> {
   return {
     state: () => invoke('state'),
     enter: (id, note, carry) => invoke('enter', { id, note, carry }),
+    moveWindows: (ids, to) => invoke('move_windows', { ids, to }),
     addRoom: (name, light) => invoke('add_room', { name, light }),
     moveRoom: (id, by) => invoke('move_room', { id, by }),
     removeRoom: (id) => invoke('remove_room', { id }),
@@ -82,7 +85,7 @@ async function desktop(): Promise<Api> {
           }
         : null
     },
-    gone: () => invoke('gone'),
+    gone: (focus) => invoke('gone', { focus }),
     quit: () => invoke('quit'),
     onCall: (run) => void listen<string | null>('call', (e) => run(e.payload)).then(() => invoke('ready')),
   }

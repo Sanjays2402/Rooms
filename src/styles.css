@@ -24,6 +24,7 @@
   --color-on-paper: var(--on-paper);
   --color-paper-quiet: var(--paper-quiet);
   --color-warn: var(--warn);
+  --color-veil: var(--veil);
   --radius-control: 0.625rem;
   --radius-paper: 0.125rem;
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
@@ -42,6 +43,7 @@
   --on-paper: #2a2620;
   --paper-quiet: #655d4e;
   --warn: #ffb68a;
+  --veil: rgb(0 0 0 / 0.4);
   --paper-shadow: 0 1px 1px rgb(0 0 0 / 0.4), 0 10px 18px -8px rgb(0 0 0 / 0.6);
   --panel-edge: rgb(255 255 255 / 0.07);
   font-synthesis: none;
@@ -60,6 +62,7 @@
   --on-paper: #2a2620;
   --paper-quiet: #6f6656;
   --warn: #96400d;
+  --veil: rgb(70 60 45 / 0.16);
   --paper-shadow: 0 1px 1px rgb(60 45 20 / 0.18), 0 10px 16px -10px rgb(60 45 20 / 0.4);
   --panel-edge: rgb(0 0 0 / 0.08);
 }

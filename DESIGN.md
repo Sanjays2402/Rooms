@@ -14,7 +14,7 @@
 
 | | |
 |---|---|
-| Primitives | Base UI (dialog, select, slider, switch, radio), for focus and keyboard behaviour |
+| Primitives | Base UI (dialog, menu, select, slider, switch, radio, tooltip), for focus and keyboard behaviour |
 | Style | Tailwind CSS v4. Every token is at the top of `src/styles.css` |
 | Motion | Motion. Interface: 150 to 300 ms, ease-out. The walk: 720 ms, the only long one |
 | Icons | Lucide, 1.5 to 2 px strokes. App icons come from the apps |

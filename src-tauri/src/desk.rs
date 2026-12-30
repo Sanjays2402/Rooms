@@ -215,6 +215,10 @@ fn owner(mut h: HWND) -> HWND {
     }
     h
 }
+/// Whether this is one of the windows meant, or a dialog of one.
+pub fn among(w: &Hidden, ids: &[isize]) -> bool {
+    ids.contains(&w.hwnd) || ids.contains(&root(w))
+}
 pub fn alive(w: &Hidden) -> bool {
     let same = unsafe { IsWindow(Some(handle(w.hwnd))).as_bool() && pid_of(handle(w.hwnd)) == w.pid };
     same && process(w.pid).is_some_and(|(_, started)| started == w.started)
@@ -289,6 +293,15 @@ pub fn show(list: &[Hidden]) -> Vec<Hidden> {
     settle(&list, visible)
 }
 
+/// Brings one window to the front, opening it up first if it was minimised.
+pub fn focus(w: &Hidden) {
+    unsafe {
+        if IsIconic(handle(w.hwnd)).as_bool() {
+            let _ = ShowWindowAsync(handle(w.hwnd), SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(handle(w.hwnd));
+    }
+}
 /// Gives the keyboard to the window in front.
 pub fn focus_front(list: &[Hidden]) {
     if let Some(w) = list.iter().find(|w| alive(w) && visible(w) && unsafe { !IsIconic(handle(w.hwnd)).as_bool() }) {

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-29
+
+- Find any window, in any room: start typing in the hallway, and press Enter to go to it
+- Move a window to another room, or bring one here, without leaving the room you're in
+- Click an app under another door to go straight to it
+- Go to a room from the menu of the icon by the clock
+- Larger app icons, with the names of their windows when you point at them
+- "+2" under a door now shows the rest of its windows
+- Room names stay level, and the door that Enter opens stands out
+
 ## 0.2.1 - 2026-12-27
 
 - Fixed: app icons under the doors were cut off on screens that use display scaling

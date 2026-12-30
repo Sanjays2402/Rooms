@@ -76,6 +76,11 @@ export function preview(): Api {
               pane('2', 'Browser', 'Invoices'),
               pane('3', 'Budget', 'Budget 2027'),
               pane('4', 'Mail', 'Inbox'),
+              // More apps than fit under a door.
+              ...(q.has('many') ? ['Photos', 'Music', 'Maps', 'Terminal', 'Notes'] : []).map((app, i) => ({
+                ...pane(`m${i}`, Object.keys(DRAWN)[i], app),
+                app,
+              })),
             ],
       },
       {
@@ -117,6 +122,14 @@ export function preview(): Api {
       )
       return { state: await edit({ current: id, rooms }), stuck: q.has('stuck') ? ['Task Manager'] : [] }
     },
+    async moveWindows(ids, to) {
+      const moving = state.rooms.flatMap((r) => r.panes).filter((p) => ids.includes(p.id))
+      const rooms = state.rooms.map((r) => {
+        const panes = r.panes.filter((p) => !ids.includes(p.id))
+        return { ...r, panes: r.id === to ? [...panes, ...moving] : panes }
+      })
+      return { state: await edit({ rooms }), stuck: [] }
+    },
     addRoom: (name, light) =>
       edit({ rooms: [...state.rooms, blank(`room-${state.rooms.length + 1}`, name, light)] }),
     moveRoom(id, by) {
@@ -148,7 +161,7 @@ export function preview(): Api {
     saveWall: async () => {},
     pickPicture: async () => 'C:\\Pictures\\Mountains.jpg',
     pickApp: async () => ({ path: 'C:\\Apps\\Spotify.exe', name: 'Spotify' }),
-    gone: async () => {},
+    gone: async (focus) => void Object.assign(window, { focused: focus }),
     quit: async () => {},
     onCall: (run) => Object.assign(window, { call: run }),
   }

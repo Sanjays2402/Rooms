@@ -11,6 +11,7 @@ use windows::{
             Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, BITMAP, HBITMAP, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS},
         },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_FLAGS_AND_ATTRIBUTES},
+        System::Power::{SetThreadExecutionState, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED},
         System::SystemInformation::{GetLocalTime, GetTickCount},
         System::Threading::{GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::{
@@ -227,6 +228,15 @@ pub fn alive(w: &Hidden) -> bool {
 pub fn day() -> String {
     let t = unsafe { GetLocalTime() };
     format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+/// Puts off turning the screen off, as moving the mouse would. It has to be said again and again, so it can never
+/// outlast this program. A locked computer is left alone.
+pub fn stay_awake() {
+    unsafe {
+        if !matches!(SHQueryUserNotificationState(), Ok(QUNS_NOT_PRESENT)) {
+            SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+        }
+    }
 }
 /// Whether someone is at the computer: not locked, and either busy full screen (a game pad doesn't count as input to
 /// Windows) or using the keyboard or mouse in the last five minutes.

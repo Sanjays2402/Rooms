@@ -7,6 +7,9 @@
 - Find any window, in any room: start typing in the hallway, and press Enter to go to it
 - Move a window to another room, or bring one here, without leaving the room you're in
 - Click an app under another door to go straight to it
+- Give a room its own light or dark mode. Yours comes back when you leave.
+- Keep the screen on in a room, for films or games with a controller
+- See your week: the time in each room over the last seven days
 - Go to a room from the menu of the icon by the clock
 - Larger app icons, with the names of their windows when you point at them
 - "+2" under a door now shows the rest of its windows

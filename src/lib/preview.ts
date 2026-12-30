@@ -1,4 +1,5 @@
 import type { Api } from './api'
+import { lastDays } from './week'
 import { FIRST_KEYS, type LightName, type Pane, type Room, type State } from './types'
 
 // Plain drawings, not real logos: a letter, a globe, a table, an envelope, a controller and a speech bubble.
@@ -33,6 +34,8 @@ const blank = (id: string, name: string, light: LightName): Room => ({
   before: [],
   games: false,
   calls: [],
+  look: 'keep',
+  awake: false,
   today: 0,
   panes: [],
 })
@@ -54,6 +57,17 @@ export function preview(): Api {
       keys: [...FIRST_KEYS],
     },
     taken: q.has('taken') ? ['Ctrl+Alt+R'] : [],
+    past: q.has('time')
+      ? Object.fromEntries(
+          lastDays().map((d, i) => [
+            d,
+            {
+              work: [18900, 21600, 14400, 23400, 16200, 0, 7860][i],
+              game: [3600, 0, 5400, 2700, 9000, 14400, 2520][i],
+            },
+          ]),
+        )
+      : {},
     rooms: [
       {
         id: 'work',
@@ -68,6 +82,8 @@ export function preview(): Api {
         before: q.has('restart') ? [{ path: 'x', name: 'Word' }] : [],
         games: false,
         calls: [],
+        look: 'keep',
+        awake: false,
         today: q.has('time') ? 7860 : 0,
         panes: q.has('empty')
           ? []
@@ -96,6 +112,8 @@ export function preview(): Api {
         before: q.has('before') ? [{ path: 'x', name: 'Discord' }] : [],
         games: false,
         calls: [],
+        look: 'keep',
+        awake: false,
         today: q.has('time') ? 2520 : 0,
         panes: q.has('fresh') ? [] : [pane('5', 'Library', 'Library'), pane('6', 'Chat', 'Friends')],
       },

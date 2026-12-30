@@ -2,6 +2,7 @@ pub mod backup;
 pub mod core;
 pub mod desk;
 pub mod games;
+pub mod look;
 pub mod model;
 pub mod sound;
 mod wall;

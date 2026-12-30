@@ -53,7 +53,7 @@ Start with Work and Game. Add up to two more, such as Movie or Study.
 
 ## Make each room yours
 
-Give a room its own light, wallpaper, volume, speakers or headset, and the apps that open when you walk in.
+Give a room its own light, wallpaper, light or dark mode, volume, speakers or headset, and the apps that open when you walk in. It can also keep the screen on, for films or games with a controller.
 
 ![Choosing a light for the Game room](docs/arrange.jpg)
 
@@ -74,7 +74,7 @@ You can move a door along the hallway in **Arrange It**, and its key moves with 
 
 ## See where the day went
 
-Each door shows how long you've been in that room today. It stops counting when you step away, and you can switch it off.
+Each door shows how long you've been in that room today. It stops counting when you step away, and you can switch it off. **Settings** shows your whole week.
 
 ## Back up, or move to another computer
 

@@ -38,10 +38,14 @@ pub struct Room {
     /// Its door opens by itself when a game starts, or when one of these apps does.
     pub games: bool,
     pub calls: Vec<LaunchApp>,
+    /// "keep", "light" or "dark".
+    pub look: String,
+    /// The screen stays on while you are here.
+    pub awake: bool,
 }
 impl Default for Room {
     fn default() -> Self {
-        Room { id: String::new(), name: String::new(), light: "daybreak".into(), wall: "keep".into(), picture: None, volume: None, output: None, opens: vec![], note: String::new(), before: vec![], games: false, calls: vec![] }
+        Room { id: String::new(), name: String::new(), light: "daybreak".into(), wall: "keep".into(), picture: None, volume: None, output: None, opens: vec![], note: String::new(), before: vec![], games: false, calls: vec![], look: "keep".into(), awake: false }
     }
 }
 
@@ -75,16 +79,20 @@ pub struct Book {
     pub hushed: Vec<String>,
     /// A copy of the user's own wallpaper, from before a room changed it.
     pub own_wall: Option<String>,
+    /// The user's own light or dark mode, from before a room changed it: apps, then Windows.
+    pub own_look: Option<[bool; 2]>,
     /// Windows is shutting down: everything is on screen, but the rooms are still written down for next time.
     pub resting: bool,
     /// The day that `spent` is about, and the seconds in each room on that day.
     pub day: String,
     pub spent: BTreeMap<String, u64>,
+    /// The same for the days before.
+    pub past: BTreeMap<String, BTreeMap<String, u64>>,
 }
 impl Default for Book {
     fn default() -> Self {
         let room = |id: &str, name: &str, light: &str| Room { id: id.into(), name: name.into(), light: light.into(), ..Room::default() };
-        Book { current: "work".into(), rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, resting: false, day: String::new(), spent: BTreeMap::new() }
+        Book { current: "work".into(), rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, own_look: None, resting: false, day: String::new(), spent: BTreeMap::new(), past: BTreeMap::new() }
     }
 }
 
@@ -112,11 +120,24 @@ impl Book {
     pub fn room(&self, id: &str) -> Option<&Room> {
         self.rooms.iter().find(|r| r.id == id)
     }
+    /// Forgets the time of rooms that aren't `kept`, so a new room never starts with an old one's.
+    pub fn forget_time(&mut self, kept: impl Fn(&str) -> bool) {
+        self.spent.retain(|id, _| kept(id));
+        for day in self.past.values_mut() {
+            day.retain(|id, _| kept(id));
+        }
+    }
     /// Adds time to a room. A new day starts from nothing.
     pub fn tally(&mut self, day: &str, seconds: u64) {
         if self.day != day {
-            self.day = day.into();
-            self.spent.clear();
+            let (was, spent) = (std::mem::replace(&mut self.day, day.into()), std::mem::take(&mut self.spent));
+            if !spent.is_empty() {
+                self.past.insert(was, spent);
+            }
+            // Enough for a week, even if a day or two pass before anyone looks.
+            while self.past.len() > 10 {
+                self.past.pop_first();
+            }
         }
         *self.spent.entry(self.current.clone()).or_default() += seconds;
     }
@@ -227,7 +248,15 @@ mod tests {
         b.tally("2026-12-27", 15);
         assert_eq!((b.spent["work"], b.spent["game"]), (30, 15));
         b.tally("2026-12-28", 15);
-        assert_eq!(b.spent.into_iter().collect::<Vec<_>>(), [("game".to_string(), 15)]);
+        assert_eq!(b.spent.clone().into_iter().collect::<Vec<_>>(), [("game".to_string(), 15)]);
+        assert_eq!((b.past["2026-12-27"]["work"], b.past["2026-12-27"]["game"]), (30, 15));
+        for d in 1..=20 {
+            b.tally(&format!("2027-01-{d:02}"), 15);
+        }
+        assert_eq!(b.past.len(), 10);
+        assert!(b.past.contains_key("2027-01-19") && !b.past.contains_key("2026-12-27"));
+        b.forget_time(|id| id == "work");
+        assert!(b.spent.is_empty() && b.past.values().all(|d| d.is_empty()));
     }
 
     #[test]

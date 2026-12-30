@@ -60,6 +60,9 @@ pub fn read(text: &str) -> Result<Backup, String> {
         if !["keep", "light", "picture"].contains(&r.wall.as_str()) {
             r.wall = "keep".into();
         }
+        if !["keep", "light", "dark"].contains(&r.look.as_str()) {
+            r.look = "keep".into();
+        }
         r.picture = r.picture.take().filter(|p| local(p));
         r.volume = r.volume.map(|v| v.min(100));
         r.note = short(&r.note, 160);

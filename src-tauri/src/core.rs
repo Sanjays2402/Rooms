@@ -1,7 +1,7 @@
 //! Moving between rooms. Rule one: write it down first, then touch the window.
-use crate::{backup, desk, games, model::*, sound, wall};
+use crate::{backup, desk, games, look, model::*, sound, wall};
 use serde::Serialize;
-use std::{collections::HashSet, path::{Path, PathBuf}, sync::Mutex, thread, time::Duration};
+use std::{collections::{BTreeMap, HashSet}, path::{Path, PathBuf}, sync::Mutex, thread, time::Duration};
 
 pub struct Core {
     folder: PathBuf,
@@ -41,6 +41,8 @@ pub struct State {
     pub outputs: Vec<Output>,
     pub settings: Settings,
     pub taken: Vec<String>,
+    /// Seconds in each room, by day, up to and including today.
+    pub past: BTreeMap<String, BTreeMap<String, u64>>,
 }
 
 fn problem(e: impl std::fmt::Display) -> String {
@@ -77,6 +79,10 @@ impl Core {
         b.forget_dead(desk::alive, false);
         let here = desk::open_windows(&b.current, &[]);
         let day = desk::day();
+        let mut past = b.past.clone();
+        if !b.spent.is_empty() {
+            past.insert(b.day.clone(), b.spent.clone());
+        }
         let rooms = b.rooms.iter().map(|r| {
             let today = if b.day == day { b.spent.get(&r.id).copied().unwrap_or(0) } else { 0 };
             let list = if r.id == b.current { &here } else { &b.hidden };
@@ -84,7 +90,7 @@ impl Core {
             RoomView { room: r.clone(), today, panes: panes.map(|w| Pane { id: w.hwnd.to_string(), title: w.title.clone(), app: w.app.clone(), icon: desk::icon(&w.exe) }).collect() }
         });
         let rooms = rooms.collect();
-        State { current: b.current.clone(), rooms, outputs: sound::outputs().into_iter().map(|(id, name)| Output { id, name }).collect(), settings: b.settings.clone(), taken }
+        State { current: b.current.clone(), rooms, outputs: sound::outputs().into_iter().map(|(id, name)| Output { id, name }).collect(), settings: b.settings.clone(), taken, past }
     }
 
     /// Returns the windows that wouldn't be put away. The ones in `carry` come along, with their dialogs.
@@ -205,6 +211,21 @@ impl Core {
             }
             _ => {}
         }
+        match (["light", "dark"].contains(&room.look.as_str()), b.own_look) {
+            (true, own) => {
+                b.own_look = own.or_else(|| Some(look::current()));
+                // Written down first, for the same reason.
+                if self.save(b).is_ok() {
+                    look::set([room.look == "light"; 2]);
+                }
+            }
+            (false, Some(own)) => {
+                if look::set(own) {
+                    b.own_look = None;
+                }
+            }
+            _ => {}
+        }
         if let Some(o) = &room.output {
             let _ = sound::use_output(o);
         }
@@ -270,6 +291,7 @@ impl Core {
         }
         b.hidden.retain(|w| w.room != id);
         b.rooms.retain(|r| r.id != id);
+        b.forget_time(|x| x != id);
         let _ = std::fs::remove_file(self.light_wall(id));
         self.quiet(&mut b);
         self.save(&b)
@@ -308,7 +330,7 @@ impl Core {
         sound::com();
         let mut b = self.book.lock().unwrap();
         let Some(r) = b.room_mut(&room.id) else { return Err("That room doesn’t exist.".into()) };
-        let looks = (&r.wall, &r.picture, &r.output, r.volume) != (&room.wall, &room.picture, &room.output, room.volume);
+        let looks = (&r.wall, &r.picture, &r.output, r.volume, &r.look) != (&room.wall, &room.picture, &room.output, room.volume, &room.look);
         *r = Room { before: std::mem::take(&mut r.before), ..room.clone() };
         if looks && b.current == room.id {
             self.dress(&mut b, &room);
@@ -350,6 +372,10 @@ impl Core {
     /// Counts time towards the room you are in, but only while you are there.
     pub fn tick(&self, seconds: u64) {
         sound::com();
+        let awake = { let b = self.book.lock().unwrap(); b.room(&b.current).is_some_and(|r| r.awake) };
+        if awake {
+            desk::stay_awake();
+        }
         if !desk::somebody_there() {
             return;
         }
@@ -384,6 +410,9 @@ impl Core {
         // Starting with Windows is about this computer, not about the rooms.
         let autostart = b.settings.autostart;
         b.settings = Settings { autostart, ..copy.settings };
+        // Time belongs to a room, so it stays only with the ones that are the same.
+        let same: HashSet<_> = b.rooms.iter().filter(|r| copy.rooms.iter().any(|c| (&c.id, &c.name) == (&r.id, &r.name))).map(|r| r.id.clone()).collect();
+        b.forget_time(|id| same.contains(id));
         b.rooms = copy.rooms;
         if b.room(&b.current).is_none() {
             b.current = b.rooms[0].id.clone();
@@ -406,6 +435,9 @@ impl Core {
         b.hushed = sound::hush(&HashSet::new(), &b.hushed, &mut |_| true);
     }
     fn undress(b: &mut Book) {
+        if b.own_look.is_some_and(look::set) {
+            b.own_look = None;
+        }
         if let Some(own) = &b.own_wall {
             // Stays written down until it is seen on screen, so the next start tries again.
             if wall::restore(own) {
@@ -469,7 +501,7 @@ pub fn guard(folder: &Path, wait: impl FnOnce()) {
     let path = folder.join("rooms.json");
     let mut b = Book::open(&path);
     desk::show(&b.hidden);
-    if b.resting || (b.hidden.is_empty() && b.hushed.is_empty() && b.own_wall.is_none()) {
+    if b.resting || (b.hidden.is_empty() && b.hushed.is_empty() && b.own_wall.is_none() && b.own_look.is_none()) {
         return;
     }
     Core::release(&mut b);

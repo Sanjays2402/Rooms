@@ -14,6 +14,7 @@ import {
   type State,
 } from '../lib/types'
 import { MAX_ROOMS } from '../scene/shader'
+import { Week } from './week'
 import { AppIcon, Button, Choice, Group, Key, Panel, Pick, Range, Toggle } from './kit'
 
 function Apps({
@@ -185,6 +186,26 @@ function RoomForm({
         {room.wall === 'picture' && room.picture && (
           <p className="mt-2 truncate text-small text-quiet">{room.picture.split(/[\\/]/).at(-1)}</p>
         )}
+      </Group>
+      <Group title="Screen">
+        <Choice
+          label="Light or dark mode"
+          value={room.look}
+          options={[
+            ['keep', 'Your Own'],
+            ['light', 'Light Mode'],
+            ['dark', 'Dark Mode'],
+          ]}
+          onChange={(look) => save({ look })}
+        />
+        <div className="mt-2">
+          <Toggle
+            label="Keep the screen on"
+            note="Good for films, and for games played with a controller."
+            on={room.awake}
+            onChange={(awake) => save({ awake })}
+          />
+        </div>
       </Group>
       <Group title="Sound">
         <Pick
@@ -462,6 +483,11 @@ export function HallPanel({
           onChange={(everywhere) => onSave({ ...s, everywhere })}
         />
       </Group>
+      {s.clock && (
+        <Group title="Your Week" note="Time in each room. It stays on this computer.">
+          <Week state={state} />
+        </Group>
+      )}
       <Backup api={api} onRestore={onRestore} />
       <Group
         title="Bring Everything Back"

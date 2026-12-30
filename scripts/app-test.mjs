@@ -93,13 +93,32 @@ writeFileSync(
     current: 'work',
     rooms: [
       { id: 'work', name: 'Work', light: 'daybreak' },
-      { id: 'game', name: 'Game', light: 'ember', wall: 'picture', picture: paper, games: true },
+      {
+        id: 'game',
+        name: 'Game',
+        light: 'ember',
+        wall: 'picture',
+        picture: paper,
+        games: true,
+        look: 'dark',
+      },
     ],
     // A key of the user's own for the hall.
     settings: { keys: ['Ctrl+Alt+H'] },
   }),
 )
 const ownWall = await wall()
+// Starts in light mode, and Game is dark.
+const personal = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize'
+await ps(
+  `if (!(Test-Path '${personal}')) { New-Item '${personal}' -Force | Out-Null }; 'AppsUseLightTheme','SystemUsesLightTheme' | ForEach-Object { Set-ItemProperty '${personal}' $_ 1 -Type DWord }`,
+)
+const mode = () =>
+  ps(`$p=Get-ItemProperty '${personal}'; "$($p.AppsUseLightTheme)$($p.SystemUsesLightTheme)"`)
+async function modeIs(wanted) {
+  for (let i = 0; i < 40 && (await mode()) !== wanted; i++) await wait(250)
+  return (await mode()) === wanted
+}
 const start = (stderr = 'inherit') =>
   spawn(`${release}/rooms.exe`, { env, stdio: ['ignore', 'inherit', stderr] })
 /** A call made while the hallway is still fading out is ignored, so it has to be gone before it is called again. */
@@ -131,6 +150,7 @@ await wait(2500)
 await photo('app-3-game')
 check('the note was kept', book().rooms[0].note === 'Send the invoice', JSON.stringify(book().rooms[0].note))
 check('Game has its own wallpaper', (await wall()) === paper, await wall())
+check('and its own dark mode', await modeIs('00'), await mode())
 
 await again()
 await hallway()
@@ -164,6 +184,7 @@ async function ownWallpaperIsBack() {
   return [false, `${now} (written down: ${book().own_wall})`]
 }
 check('and the user’s own wallpaper', ...(await ownWallpaperIsBack()))
+check('and the user’s own light mode', await modeIs('11'), await mode())
 check('and nothing is left written down', book().hidden.length === 0)
 
 // A timing fault can pass once by luck, so the same worst moment is tried a few more times.
@@ -176,7 +197,7 @@ for (let round = 1; round <= 3; round++) {
   execFileSync('taskkill', ['/F', '/PID', String(victim.pid)])
   const back = await settles(5)
   const [own, seen] = await ownWallpaperIsBack()
-  check(`killed mid-change again (${round} of 3), all comes back`, back && own, seen)
+  check(`killed mid-change again (${round} of 3), all comes back`, back && own && (await modeIs('11')), seen)
 }
 
 // Closing in a room, and opening again. Start in Work, where the windows are now on screen.
@@ -252,6 +273,7 @@ check('--room=work works too', await arrives('work', 0), await where())
 await gone()
 execFileSync(`${release}/rooms.exe`, ['--back'], { env })
 check('--back brings every window back', await settles(5))
+check('and light mode is back in Work', await modeIs('11'), await mode())
 check('and nothing stays written down', await until(() => book().hidden.length === 0))
 execFileSync('taskkill', ['/F', '/PID', String(cli.pid)])
 // A key the user chose, registered with Windows for real.

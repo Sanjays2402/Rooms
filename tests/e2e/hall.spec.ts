@@ -259,6 +259,31 @@ test('shows the time spent in each room, and can stop', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Work' })).not.toContainText('today')
 })
 
+test('shows the week, one row for each room', async ({ page }) => {
+  await open(page, '?time')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const week = page.getByRole('table', { name: /last seven days/ })
+  await expect(week.getByRole('row', { name: /^Work/ })).toContainText('28 h 26 min')
+  // The name has room, and the total stays on one line.
+  expect((await week.getByRole('rowheader', { name: /^Work/ }).boundingBox())!.width).toBeGreaterThan(110)
+  await expect(week.getByRole('row', { name: /^Game/ }).getByRole('cell').last()).toHaveText('42 min')
+  await week.getByRole('row', { name: /^Game/ }).getByRole('cell').last().hover()
+  await expect(page.getByText('Game, today')).toBeVisible()
+  await page.getByRole('switch', { name: 'Show time in each room' }).click()
+  await expect(week).toHaveCount(0)
+})
+
+test('gives a room its own light or dark mode, and keeps the screen on', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  await page.getByRole('radio', { name: 'Dark Mode' }).click()
+  await page.getByRole('switch', { name: 'Keep the screen on' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  await expect(page.getByRole('radio', { name: 'Dark Mode' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Keep the screen on' })).toBeChecked()
+})
+
 test('changes a key, refuses a bad one, and puts it back', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Settings' }).click()

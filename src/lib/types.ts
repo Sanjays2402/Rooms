@@ -9,6 +9,7 @@ export interface LaunchApp {
   path: string
   name: string
 }
+export type Look = 'keep' | 'light' | 'dark'
 export type Wall = 'keep' | 'light' | 'picture'
 export interface Room {
   id: string
@@ -26,6 +27,10 @@ export interface Room {
   /** Its door opens by itself when a game starts, or when one of these apps does. */
   games: boolean
   calls: LaunchApp[]
+  /** Light or dark mode for Windows while you are here. */
+  look: Look
+  /** The screen stays on while you are here. */
+  awake: boolean
   /** Seconds spent here today. */
   today: number
 }
@@ -46,6 +51,8 @@ export interface State {
   settings: Settings
   /** Keys that another program already uses. */
   taken: string[]
+  /** Seconds in each room, by day (2026-12-29) and then by room. */
+  past: Record<string, Record<string, number>>
 }
 /** What happened on the way in. Windows that couldn't be moved are named, never silently left. */
 export interface Arrival {

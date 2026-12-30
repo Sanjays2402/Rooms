@@ -77,7 +77,10 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
   useEffect(() => {
     if (phase === 'away') hall.current?.rest()
   }, [phase])
-  useEffect(() => change({ day: dark ? 0 : 1 }), [dark, change])
+  useEffect(() => {
+    // A room can change light or dark mode as you walk in. The hallway waits until you are through the door.
+    if (phase !== 'walking') change({ day: dark ? 0 : 1 })
+  }, [dark, phase, change])
   useLayoutEffect(() => {
     // A new door starts shut, and the others keep the angle they have.
     const { angle } = live.current.view

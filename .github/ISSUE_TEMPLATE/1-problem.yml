@@ -1,0 +1,49 @@
+name: Something went wrong
+description: A window stayed behind, came back wrong, or Rooms didn't do what you expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Windows missing right now?** Right-click the Rooms icon by the clock and choose **Bring Every Window Back**.
+
+        Please hide anything private in pictures. Window titles can say a lot. For a security problem, read [SECURITY.md](https://github.com/Sanjays2402/Rooms/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open the hallway
+        2. Walk into Game
+        3. …
+    validations: { required: true }
+  - type: input
+    id: app
+    attributes:
+      label: Which app's window was it?
+      description: If it was about one app in particular
+  - type: input
+    id: rooms
+    attributes:
+      label: Rooms version
+      description: It's in the name of the setup file, or in Windows under Settings → Apps
+      placeholder: 0.4.0
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Windows + R, type winver, and press Enter
+      placeholder: Windows 11, 25H2
+    validations: { required: true }
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Pictures, how many screens you have, or their scaling

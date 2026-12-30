@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to use Rooms
+    url: https://github.com/Sanjays2402/Rooms#readme
+    about: Keys, rooms, notes and backups are all explained in the README.
+  - name: A security problem
+    url: https://github.com/Sanjays2402/Rooms/blob/main/SECURITY.md
+    about: Please don't describe it in a public issue. This says how to report it.

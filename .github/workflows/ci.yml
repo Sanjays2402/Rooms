@@ -1,6 +1,8 @@
 name: CI
 on:
   push: { branches: [main] }
+  # Changes from other people are tested before they are accepted. This only ever gets read access.
+  pull_request: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
 jobs:

@@ -120,6 +120,6 @@ Rooms.exe --back
 - **After a restart,** a room's apps open again, and so do your File Explorer folders. Other apps may not open at the same page. Apps from the Microsoft Store don't reopen.
 - **It works on Windows,** and it's an early version.
 
-The pictures show made-up windows. Want to help? Start with [Helping with Rooms](CONTRIBUTING.md).
+The pictures show made-up windows. Stuck? See [Getting help](SUPPORT.md). Want to help? Start with [Helping with Rooms](CONTRIBUTING.md).
 
 Rooms is free to use, change and share under the [MIT License](LICENSE).

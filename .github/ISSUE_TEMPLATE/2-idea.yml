@@ -1,0 +1,24 @@
+name: An idea
+description: Something Rooms could do, or do better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: The [roadmap](https://github.com/Sanjays2402/Rooms/blob/main/ROADMAP.md) shows what is already planned, and what Rooms won't do.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What were you trying to do?
+      description: The problem helps more than the solution
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations: { required: true }
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, I'd like to try

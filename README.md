@@ -53,7 +53,7 @@ Start with Work and Game. Add up to two more, such as Movie or Study.
 
 ## Make each room yours
 
-Give a room its own light, wallpaper, light or dark mode, volume, speakers or headset, and the apps that open when you walk in. It can also keep the screen on, for films or games with a controller.
+Give a room its own light, wallpaper, light or dark mode, volume, speakers or headset, and the apps, files, folders and links that open when you walk in. It can also keep the screen on, for films or games with a controller.
 
 ![Choosing a light for the Game room](docs/arrange.jpg)
 
@@ -67,6 +67,8 @@ By day, the hallway is bright. It follows the light or dark setting in Windows.
 |---|---|
 | **Ctrl + Alt + R** | Step into the hallway |
 | **Ctrl + Alt + 1** to **4** | Go straight to that room, left to right |
+| **Ctrl + Alt + 0** | Go back to the room you were in before |
+| **Ctrl + Alt + Shift + 1** to **4** | Send the window in front to that room |
 | **Any letter** | Find a window, once you're in the hallway |
 | **Esc** | Go back to where you were |
 
@@ -103,7 +105,7 @@ Rooms.exe --back
 - **Everything stays on your computer.** There's no account, and nothing is sent anywhere.
 - **Music or chat can stay with you.** Choose apps that are in every room.
 - **Some windows can't be put away,** such as apps running as administrator. Rooms tells you which ones stayed.
-- **After a restart,** a room's apps open again, but not always at the same page. Apps from the Microsoft Store don't reopen.
+- **After a restart,** a room's apps open again, and so do your File Explorer folders. Other apps may not open at the same page. Apps from the Microsoft Store don't reopen.
 - **It works on Windows,** and it's an early version.
 
 The pictures show made-up windows. Want to build it or change it? See [Working on Rooms](docs/DEVELOPMENT.md).

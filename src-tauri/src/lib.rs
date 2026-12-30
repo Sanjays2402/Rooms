@@ -418,33 +418,60 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Press {
+    Hall,
+    Door(usize),
+    Last,
+    Send(usize),
+}
 /// Registers the chosen keys, and notes any that another program already has.
 fn keys(app: &AppHandle) {
     let _ = app.global_shortcut().unregister_all();
     let chosen = app.state::<App>().core.keys();
-    let wanted = chosen.into_iter().enumerate().map(|(i, k)| (k, i.checked_sub(1)));
-    let taken = wanted.filter(|(k, door)| {
-        let door = *door;
+    let mut wanted: Vec<(String, Press)> = Vec::new();
+    for (i, k) in chosen.iter().enumerate() {
+        wanted.push((k.clone(), match i {
+            0 => Press::Hall,
+            i if i > model::MAX_ROOMS => Press::Last,
+            i => Press::Door(i - 1),
+        }));
+    }
+    for door in 0..model::MAX_ROOMS {
+        if let Some(k) = model::with_shift(&chosen[door + 1]).filter(|k| !chosen.contains(k)) {
+            wanted.push((k, Press::Send(door)));
+        }
+    }
+    let taken = wanted.into_iter().filter(|(k, what)| {
+        let what = *what;
         let on = app.global_shortcut().on_shortcut(k.as_str(), move |app, _, e| {
-            if e.state != ShortcutState::Pressed {
-                return;
-            }
-            match door {
-                None => call(app, None),
-                // The room behind a door is looked up when the key is pressed, because rooms come and go.
-                Some(i) => {
-                    let app = app.clone();
-                    thread::spawn(move || {
-                        if let Some(id) = app.state::<App>().core.room_at(i) {
-                            call(&app, Some(id));
-                        }
-                    });
-                }
+            if e.state == ShortcutState::Pressed {
+                let app = app.clone();
+                thread::spawn(move || pressed(&app, what));
             }
         });
         on.is_err()
     });
     *app.state::<App>().taken.lock().unwrap() = taken.map(|(k, _)| k).collect();
+}
+/// Rooms are looked up when the key is pressed, because they come and go.
+fn pressed(app: &AppHandle, what: Press) {
+    let core = &app.state::<App>().core;
+    match what {
+        Press::Hall => call(app, None),
+        Press::Door(i) => {
+            if let Some(id) = core.room_at(i) {
+                call(app, Some(id));
+            }
+        }
+        // With nowhere to go back to, the hallway is a fair answer.
+        Press::Last => call(app, core.last()),
+        Press::Send(i) => {
+            if !app.get_webview_window("hall").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                core.send_front(i);
+            }
+        }
+    }
 }
 
 /// A program came to the front. If a room was waiting for it, its door opens, and closes again once the program ends.

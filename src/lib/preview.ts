@@ -179,6 +179,8 @@ export function preview(): Api {
     saveWall: async () => {},
     pickPicture: async () => 'C:\\Pictures\\Mountains.jpg',
     pickApp: async () => ({ path: 'C:\\Apps\\Spotify.exe', name: 'Spotify' }),
+    pickFile: async () => ({ path: 'C:\\Papers\\Lease.pdf', name: 'Lease.pdf' }),
+    pickFolder: async () => ({ path: 'C:\\Papers', name: 'Papers' }),
     gone: async (focus) => void Object.assign(window, { focused: focus }),
     quit: async () => {},
     onCall: (run) => Object.assign(window, { call: run }),

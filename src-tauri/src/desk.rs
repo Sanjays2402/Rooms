@@ -1,9 +1,9 @@
 //! Finding, hiding and showing other programs' windows. A window is only ever hidden, never moved or closed.
-use crate::model::{Hidden, LaunchApp};
+use crate::model::{is_link, Hidden, LaunchApp};
 use base64::Engine;
 use std::{collections::HashSet, ffi::c_void, path::Path, thread::sleep, time::{Duration, Instant}};
 use windows::{
-    core::{BOOL, PCWSTR, PWSTR},
+    core::{Interface, BOOL, PCWSTR, PWSTR},
     Win32::{
         Foundation::{CloseHandle, FILETIME, HWND, LPARAM, TRUE},
         Graphics::{
@@ -11,13 +11,15 @@ use windows::{
             Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, BITMAP, HBITMAP, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS},
         },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_FLAGS_AND_ATTRIBUTES},
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
+        System::Variant::VARIANT,
         System::Power::{SetThreadExecutionState, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED},
         System::SystemInformation::{GetLocalTime, GetTickCount},
         System::Threading::{GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::{
             Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
             Shell::{
-                SHGetFileInfoW, SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+                IShellWindows, IWebBrowser2, PathCreateFromUrlW, ShellWindows, SHGetFileInfoW, SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
                 QUNS_RUNNING_D3D_FULL_SCREEN, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
             },
             WindowsAndMessaging::*,
@@ -197,11 +199,43 @@ pub fn open_windows(room: &str, everywhere: &[LaunchApp]) -> Vec<Hidden> {
             }
             // Store apps all live in one host program, so their title says more than its name.
             let app = if file == "applicationframehost.exe" { title.clone() } else { app_name(&exe) };
-            Some(Hidden { hwnd: h.0 as isize, pid, started, room: room.into(), exe, app, title, main })
+            Some(Hidden { hwnd: h.0 as isize, pid, started, room: room.into(), exe, app, title, main, folders: vec![] })
         })
         .collect()
 }
 
+/// Notes which folders each File Explorer window has open, one for every tab. Only asked when there are such windows.
+pub fn note_folders(list: &mut [Hidden]) {
+    if !list.iter().any(|w| w.main && w.exe.to_lowercase().ends_with("\\explorer.exe")) {
+        return;
+    }
+    let open = || -> windows::core::Result<Vec<(isize, String)>> {
+        let mut found = vec![];
+        unsafe {
+            let all: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+            for i in 0..all.Count()? {
+                let Ok(b) = all.Item(&VARIANT::from(i)).and_then(|d| d.cast::<IWebBrowser2>()) else { continue };
+                let (Ok(h), Ok(url)) = (b.HWND(), b.LocationURL()) else { continue };
+                let mut path = [0u16; 1024];
+                let mut n = path.len() as u32;
+                // Places such as Home have no path, and are left out.
+                if !url.is_empty() && PathCreateFromUrlW(&url, PWSTR(path.as_mut_ptr()), &mut n, 0).is_ok() {
+                    found.push((h.0 as isize, String::from_utf16_lossy(&path[..n as usize])));
+                }
+            }
+        }
+        Ok(found)
+    };
+    for (h, path) in open().unwrap_or_default() {
+        if let Some(w) = list.iter_mut().find(|w| w.hwnd == h) {
+            w.folders.push(path);
+        }
+    }
+}
+/// The window in front, or the one its dialog belongs to.
+pub fn front() -> isize {
+    owner(unsafe { GetForegroundWindow() }).0 as isize
+}
 /// The window a dialog belongs to, or the window itself.
 pub fn root(w: &Hidden) -> isize {
     owner(handle(w.hwnd)).0 as isize
@@ -322,6 +356,10 @@ pub fn focus_front(list: &[Hidden]) {
 }
 
 pub fn launch(path: &str) -> bool {
+    // Other kinds of address can start all sorts of things.
+    if path.contains("://") && !is_link(path) {
+        return false;
+    }
     let (verb, file) = (wide("open"), wide(path));
     let folder = wide(&Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
     unsafe { ShellExecuteW(None, PCWSTR(verb.as_ptr()), PCWSTR(file.as_ptr()), None, PCWSTR(folder.as_ptr()), SW_SHOWNORMAL).0 as isize > 32 }

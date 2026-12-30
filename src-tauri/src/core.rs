@@ -6,6 +6,9 @@ use std::{collections::{BTreeMap, HashSet}, path::{Path, PathBuf}, sync::Mutex, 
 pub struct Core {
     folder: PathBuf,
     book: Mutex<Book>,
+    /// Files, folders and links already opened, by room. They aren't programs, so there's no telling if they're still
+    /// open, and opening them on every visit would pile them up.
+    opened: Mutex<HashSet<(String, String)>>,
 }
 
 /// A door that opened by itself, and the way back.
@@ -52,7 +55,7 @@ fn problem(e: impl std::fmt::Display) -> String {
 impl Core {
     /// Opens the book. Windows still hidden from last time mean that something went wrong, so they come back first.
     pub fn new(folder: PathBuf) -> Core {
-        let core = Core { book: Mutex::new(Book::open(&folder.join("rooms.json"))), folder };
+        let core = Core { book: Mutex::new(Book::open(&folder.join("rooms.json"))), opened: Mutex::default(), folder };
         {
             let mut b = core.book.lock().unwrap();
             desk::show(&b.hidden);
@@ -109,10 +112,12 @@ impl Core {
         }
         let mut leaving = desk::open_windows(&from, &b.settings.everywhere);
         leaving.retain(|w| !desk::among(w, carry));
+        desk::note_folders(&mut leaving);
         let undo = b.clone();
         b.hidden.retain(|h| !leaving.iter().any(|w| w.hwnd == h.hwnd));
         b.hidden.extend(leaving.iter().cloned());
         b.current = id.into();
+        b.last = Some(from.clone());
         if let Err(e) = self.save(&b) {
             *b = undo;
             return Err(e);
@@ -126,7 +131,12 @@ impl Core {
 
         let room = b.room(id).unwrap().clone();
         self.dress(&mut b, &room);
-        let start: Vec<_> = room.before.iter().chain(&room.opens).cloned().collect();
+        let start: Vec<_> = {
+            let mut opened = self.opened.lock().unwrap();
+            let program = |a: &LaunchApp| [".exe", ".lnk"].iter().any(|e| a.path.to_lowercase().ends_with(e)) && !is_link(&a.path);
+            let opens = room.opens.iter().filter(|a| program(a) || opened.insert((id.to_string(), a.path.clone())));
+            room.before.iter().chain(opens).cloned().collect()
+        };
         b.room_mut(id).unwrap().before.clear();
         self.save(&b)?;
         let running: HashSet<String> = desk::open_windows(id, &[]).iter().chain(&b.hidden).map(|w| w.exe.to_lowercase()).collect();
@@ -166,6 +176,7 @@ impl Core {
         } else {
             let mut leaving = desk::open_windows(to, &[]);
             leaving.retain(|w| desk::among(w, ids));
+            desk::note_folders(&mut leaving);
             let undo = b.clone();
             for w in b.hidden.iter_mut().filter(|w| desk::among(w, ids)) {
                 w.room = to.into();
@@ -250,6 +261,18 @@ impl Core {
         }
     }
 
+    /// Sends the window in front to the room behind a door, and gives the keyboard to the next one.
+    pub fn send_front(&self, door: usize) {
+        let Some(to) = self.room_at(door).filter(|r| *r != self.current()) else { return };
+        if self.move_windows(&[desk::front()], &to).is_ok() {
+            self.focus(None);
+        }
+    }
+    /// The room you were in before this one, if it's still there.
+    pub fn last(&self) -> Option<String> {
+        let b = self.book.lock().unwrap();
+        b.last.clone().filter(|l| *l != b.current && b.room(l).is_some())
+    }
     pub fn room_at(&self, i: usize) -> Option<String> {
         self.book.lock().unwrap().rooms.get(i).map(|r| r.id.clone())
     }
@@ -461,7 +484,8 @@ impl Core {
         if b.resting {
             return;
         }
-        let here = desk::open_windows(&b.current, &[]);
+        let mut here = desk::open_windows(&b.current, &[]);
+        desk::note_folders(&mut here);
         desk::show(&b.hidden);
         b.hidden.extend(here);
         b.hushed = sound::hush(&HashSet::new(), &b.hushed, &mut |_| true);

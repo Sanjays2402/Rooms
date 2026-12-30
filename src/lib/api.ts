@@ -26,6 +26,8 @@ export interface Api {
   saveWall(id: string, png: Uint8Array): Promise<void>
   pickPicture(): Promise<string | null>
   pickApp(): Promise<LaunchApp | null>
+  pickFile(): Promise<LaunchApp | null>
+  pickFolder(): Promise<LaunchApp | null>
   /** The hallway has faded out and its window can go. `focus` is the window to bring forward. */
   gone(focus: string | null): Promise<void>
   quit(): Promise<void>
@@ -34,6 +36,10 @@ export interface Api {
 }
 
 const COPY = [{ name: 'Rooms', extensions: ['json'] }]
+const named = (path: string): LaunchApp => ({
+  path,
+  name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? path,
+})
 async function desktop(): Promise<Api> {
   const [{ invoke }, { listen }, dialog] = await Promise.all([
     import('@tauri-apps/api/core'),
@@ -84,6 +90,14 @@ async function desktop(): Promise<Api> {
               .replace(/\.(exe|lnk)$/i, ''),
           }
         : null
+    },
+    async pickFile() {
+      const path = await dialog.open({ title: 'Choose a file' })
+      return path ? named(path) : null
+    },
+    async pickFolder() {
+      const path = await dialog.open({ title: 'Choose a folder', directory: true })
+      return path ? named(path) : null
     },
     gone: (focus) => invoke('gone', { focus }),
     quit: () => invoke('quit'),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chord, spent } from '../../src/lib/keys'
+import { chord, link, spent, withShift } from '../../src/lib/keys'
 import { lastDays } from '../../src/lib/week'
 
 const press = (code: string, held = 'ca') => ({
@@ -35,4 +35,23 @@ it('names the last seven days, across the end of a year', () => {
   const days = lastDays(new Date(2027, 0, 2, 0, 5))
   expect(days).toHaveLength(7)
   expect([days[0], days[5], days[6]]).toEqual(['2026-12-27', '2027-01-01', '2027-01-02'])
+})
+
+it('sends a window with the same key and Shift', () => {
+  expect(withShift('Ctrl+Alt+2')).toBe('Ctrl+Alt+Shift+2')
+  expect(withShift('Alt+Shift+F12')).toBeNull()
+})
+it('takes web addresses, and nothing else', () => {
+  expect(link(' github.com ')).toBe('https://github.com/')
+  expect(link('http://localhost:3000/x')).toBe('http://localhost:3000/x')
+  for (const bad of [
+    '',
+    'hello',
+    'two words.com',
+    'file:///C:/x',
+    'ms-settings://x.y',
+    'javascript:alert(1)',
+    'https://me:pw@a.test',
+  ])
+    expect(link(bad)).toBeNull()
 })

@@ -40,10 +40,10 @@ export interface Settings {
   autostart: boolean
   everywhere: LaunchApp[]
   clock: boolean
-  /** The key for the hall, then one for each door. */
+  /** The key for the hall, then one for each door, then the one that goes back to the last room. */
   keys: string[]
 }
-export const FIRST_KEYS = ['Ctrl+Alt+R', 'Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3', 'Ctrl+Alt+4']
+export const FIRST_KEYS = ['Ctrl+Alt+R', 'Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3', 'Ctrl+Alt+4', 'Ctrl+Alt+0']
 export interface State {
   current: string
   rooms: Room[]

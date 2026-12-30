@@ -1,9 +1,9 @@
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
-import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, File, Folder, Globe, Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Api } from '../lib/api'
-import { chord, choosing } from '../lib/keys'
+import { chord, choosing, link, withShift } from '../lib/keys'
 import {
   FIRST_KEYS,
   LIGHTS,
@@ -17,20 +17,35 @@ import { MAX_ROOMS } from '../scene/shader'
 import { Week } from './week'
 import { AppIcon, Button, Choice, Group, Key, Panel, Pick, Range, Toggle } from './kit'
 
+const Kind = ({ path }: { path: string }) => {
+  if (/\.(exe|lnk)$/i.test(path) && !/^https?:/i.test(path)) return <AppIcon icon={null} size={18} />
+  const Icon = /^https?:/i.test(path) ? Globe : /\.[a-z0-9]{1,5}$/i.test(path) ? File : Folder
+  return <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+}
 function Apps({
   apps,
   empty,
+  places = false,
   onChange,
   api,
 }: {
   apps: LaunchApp[]
   empty: string
+  /** Files, folders and links can be added too. */
+  places?: boolean
   onChange(a: LaunchApp[]): void
   api: Api
 }) {
-  const add = async () => {
-    const a = await api.pickApp()
+  const [typed, setTyped] = useState<string | null>(null),
+    [problem, setProblem] = useState('')
+  const keep = (a: LaunchApp | null) => {
     if (a && !apps.some((x) => x.path === a.path)) onChange([...apps, a])
+  }
+  const keepLink = () => {
+    const url = link(typed ?? '')
+    if (!url) return setProblem('That doesn’t look like a web address.')
+    keep({ path: url, name: url.replace(/^https?:\/\/(www\.)?|\/$/g, '') })
+    setTyped(null)
   }
   return (
     <>
@@ -39,7 +54,7 @@ function Apps({
           {apps.map((a) => (
             <li key={a.path} className="flex min-h-10 items-center gap-3">
               <span className="text-quiet">
-                <AppIcon icon={null} size={18} />
+                <Kind path={a.path} />
               </span>
               <span className="min-w-0 flex-1 truncate">{a.name}</span>
               <button
@@ -56,10 +71,63 @@ function Apps({
       ) : (
         <p className="mb-3 text-small text-quiet">{empty}</p>
       )}
-      <Button onClick={add}>
-        <Plus size={16} aria-hidden="true" />
-        Add an App
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => void api.pickApp().then(keep)}>
+          <Plus size={16} aria-hidden="true" />
+          Add an App
+        </Button>
+        {places && (
+          <>
+            <Button aria-label="Add a File" onClick={() => void api.pickFile().then(keep)}>
+              File
+            </Button>
+            <Button aria-label="Add a Folder" onClick={() => void api.pickFolder().then(keep)}>
+              Folder
+            </Button>
+            <Button
+              aria-label="Add a Link"
+              aria-expanded={typed !== null}
+              onClick={() => {
+                setProblem('')
+                setTyped(typed === null ? '' : null)
+              }}
+            >
+              Link
+            </Button>
+          </>
+        )}
+      </div>
+      {typed !== null && (
+        <form
+          className="mt-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            keepLink()
+          }}
+        >
+          <div className="flex gap-2">
+            <input
+              autoFocus
+              name="link"
+              aria-label="Web address"
+              aria-invalid={!!problem}
+              placeholder="example.com"
+              autoComplete="off"
+              spellCheck={false}
+              value={typed}
+              onChange={(e) => {
+                setTyped(e.target.value)
+                setProblem('')
+              }}
+              className="h-9 min-w-0 flex-1 rounded-control bg-field px-3 placeholder:text-quiet"
+            />
+            <Button type="submit">Add</Button>
+          </div>
+          <p role="status" className="mt-1.5 text-small text-warn">
+            {problem}
+          </p>
+        </form>
+      )}
     </>
   )
 }
@@ -231,8 +299,11 @@ function RoomForm({
           )}
         </div>
       </Group>
-      <Group title="Opens with the Room" note="Started when you walk in, if they aren’t already here.">
-        <Apps apps={room.opens} empty="Nothing yet." api={api} onChange={(opens) => save({ opens })} />
+      <Group
+        title="Opens with the Room"
+        note="Apps start when you walk in, if they aren’t already here. Files, folders and links open on your first visit after Rooms starts."
+      >
+        <Apps places apps={room.opens} empty="Nothing yet." api={api} onChange={(opens) => save({ opens })} />
       </Group>
       <Group
         title="Opens by Itself"
@@ -271,6 +342,7 @@ function KeyRow({
   value,
   first,
   taken,
+  shiftTaken,
   others,
   onChange,
 }: {
@@ -278,6 +350,7 @@ function KeyRow({
   value: string
   first: string
   taken: boolean
+  shiftTaken: boolean
   others: string[]
   onChange(k: string): void
 }) {
@@ -293,7 +366,11 @@ function KeyRow({
       <span className="min-w-0">
         <span className="block truncate">{what}</span>
         <span role="status" className="block text-small text-warn">
-          {problem || (taken && !listening ? 'Another app uses these keys' : '')}
+          {problem ||
+            (!listening &&
+              (taken
+                ? 'Another app uses these keys'
+                : shiftTaken && 'Another app uses these keys with Shift'))}
         </span>
       </span>
       <span className="flex shrink-0 items-center gap-1">
@@ -409,7 +486,12 @@ export function HallPanel({
     away = state.rooms.filter((r) => r.id !== state.current).reduce((n, r) => n + r.panes.length, 0),
     [sure, setSure] = useState(false)
   useEffect(() => setSure(false), [open])
-  const keys = ['Step into the hall', ...state.rooms.map((r) => `Go straight to ${r.name}`)]
+  // Each with its place in the settings, where the last room's key comes after every door's.
+  const keys: [string, number][] = [
+    ['Step into the hall', 0],
+    ...state.rooms.map((r, i): [string, number] => [`Go straight to ${r.name}`, i + 1]),
+    ['Back to the last room', FIRST_KEYS.length - 1],
+  ]
   return (
     <Panel open={open} title="The Hallway" note="How moving between rooms works." onClose={onClose}>
       <Group
@@ -435,15 +517,19 @@ export function HallPanel({
           </div>
         )}
       </Group>
-      <Group title="Keys" note="Press a key to change it. It works from anywhere in Windows.">
+      <Group
+        title="Keys"
+        note="Press a key to change it. It works from anywhere in Windows. Add Shift to a room’s key to send the window in front to that room."
+      >
         <ul>
-          {keys.map((what, i) => (
+          {keys.map(([what, i]) => (
             <KeyRow
               key={what}
               what={what}
               value={s.keys[i]}
               first={FIRST_KEYS[i]}
               taken={state.taken.includes(s.keys[i])}
+              shiftTaken={i > 0 && i <= MAX_ROOMS && state.taken.includes(withShift(s.keys[i]) ?? '')}
               others={s.keys.filter((_, k) => k !== i)}
               onChange={(k) => onSave({ ...s, keys: s.keys.map((old, j) => (j === i ? k : old)) })}
             />

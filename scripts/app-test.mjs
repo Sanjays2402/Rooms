@@ -307,6 +307,16 @@ let ahead = ''
 for (let i = 0; i < 40 && (ahead = await front()) !== 'Minimised'; i++) await wait(250)
 check('and brings that window to the front', ahead === 'Minimised', `(${ahead})`)
 await photo('app-11-found')
+
+// Sends the window in front to Game with a key, then goes to the last room and back with another.
+await gone()
+await type('^%+2')
+check('a key sends the window in front to Game', await arrives('work', 4), await where())
+await type('^%0')
+check('a key goes to the last room, where it waits', await arrives('game', 1), await where())
+await gone()
+await type('^%0')
+check('and the same key comes back', await arrives('work', 4), await where())
 check(
   'time is counted for the rooms',
   Object.values(book().spent ?? {}).some((s) => s > 0),

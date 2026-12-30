@@ -20,6 +20,9 @@ pub struct Hidden {
     pub title: String,
     /// False for dialogs and other windows that belong to a bigger one.
     pub main: bool,
+    /// The folders a File Explorer window has open, so they can be opened again after a restart.
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,7 +61,7 @@ pub struct Settings {
     pub everywhere: Vec<LaunchApp>,
     /// Show how long you've been in each room today.
     pub clock: bool,
-    /// The key for the hall, then one for each door.
+    /// The key for the hall, then one for each door, then the one that goes back to the last room.
     pub keys: Vec<String>,
 }
 impl Default for Settings {
@@ -72,6 +75,8 @@ impl Default for Settings {
 #[serde(default)]
 pub struct Book {
     pub current: String,
+    /// The room you were in before this one.
+    pub last: Option<String>,
     pub rooms: Vec<Room>,
     pub settings: Settings,
     pub hidden: Vec<Hidden>,
@@ -92,7 +97,7 @@ pub struct Book {
 impl Default for Book {
     fn default() -> Self {
         let room = |id: &str, name: &str, light: &str| Room { id: id.into(), name: name.into(), light: light.into(), ..Room::default() };
-        Book { current: "work".into(), rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, own_look: None, resting: false, day: String::new(), spent: BTreeMap::new(), past: BTreeMap::new() }
+        Book { current: "work".into(), last: None, rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, own_look: None, resting: false, day: String::new(), spent: BTreeMap::new(), past: BTreeMap::new() }
     }
 }
 
@@ -106,15 +111,29 @@ pub fn valid_key(k: &str) -> bool {
     let function = last.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
     (plain || function) && parts.iter().all(|p| ["Ctrl", "Alt", "Shift"].contains(p)) && parts.iter().any(|p| *p != "Shift")
 }
-/// Five usable keys, whatever was on disk. Anything missing, odd or used twice goes back to what it was at first.
+/// Six usable keys, whatever was on disk. Anything missing, odd or used twice goes back to what it was at first.
 pub fn tidy_keys(chosen: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for i in 0..=MAX_ROOMS {
-        let first = if i == 0 { "Ctrl+Alt+R".to_string() } else { format!("Ctrl+Alt+{i}") };
+    for i in 0..=MAX_ROOMS + 1 {
+        let first = match i {
+            0 => "Ctrl+Alt+R".to_string(),
+            i if i > MAX_ROOMS => "Ctrl+Alt+0".to_string(),
+            i => format!("Ctrl+Alt+{i}"),
+        };
         let k = chosen.get(i).filter(|k| valid_key(k) && !out.contains(k));
         out.push(k.cloned().unwrap_or(first));
     }
     out
+}
+/// The same key with Shift held, which sends a window to that room. None when the key already uses Shift.
+pub fn with_shift(k: &str) -> Option<String> {
+    let (held, last) = k.rsplit_once('+')?;
+    (!held.split('+').any(|p| p == "Shift")).then(|| format!("{held}+Shift+{last}"))
+}
+/// A web address, and nothing cleverer.
+pub fn is_link(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    ["https://", "http://"].iter().any(|s| p.strip_prefix(s).is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))) && !p.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 impl Book {
     pub fn room(&self, id: &str) -> Option<&Room> {
@@ -212,6 +231,15 @@ impl Book {
                 continue;
             }
             if let Some(room) = self.room_mut(&h.room) {
+                for f in &h.folders {
+                    if !room.before.iter().any(|a| a.path.eq_ignore_ascii_case(f)) {
+                        let name = Path::new(f).file_name().map_or(f.clone(), |n| n.to_string_lossy().into_owned());
+                        room.before.push(LaunchApp { path: f.clone(), name });
+                    }
+                }
+                if !h.folders.is_empty() {
+                    continue;
+                }
                 if !room.before.iter().any(|a| a.path.eq_ignore_ascii_case(&h.exe)) {
                     room.before.push(LaunchApp { path: h.exe, name: h.app });
                 }
@@ -225,7 +253,7 @@ mod tests {
     use super::*;
 
     fn hidden(room: &str, exe: &str, hwnd: isize) -> Hidden {
-        Hidden { hwnd, pid: 1, started: 1, room: room.into(), exe: exe.into(), app: exe.into(), title: String::new(), main: true }
+        Hidden { hwnd, pid: 1, started: 1, room: room.into(), exe: exe.into(), app: exe.into(), title: String::new(), main: true, folders: vec![] }
     }
 
     #[test]
@@ -260,10 +288,28 @@ mod tests {
     }
 
     #[test]
+    fn folders_open_again_in_place_of_file_explorer() {
+        let mut b = Book::default();
+        let folders = vec!["C:\\Papers".to_string(), "D:\\".into(), "c:\\papers".into()];
+        b.hidden = vec![Hidden { folders, ..hidden("work", "C:\\Windows\\explorer.exe", 1) }];
+        b.forget_dead(|_| false, true);
+        let names: Vec<_> = b.room("work").unwrap().before.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Papers", "D:\\"]);
+    }
+
+    #[test]
     fn odd_or_doubled_keys_go_back_to_the_first_ones() {
-        assert_eq!(tidy_keys(&[]), ["Ctrl+Alt+R", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4"]);
+        assert_eq!(tidy_keys(&[]), ["Ctrl+Alt+R", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4", "Ctrl+Alt+0"]);
         let chosen: Vec<String> = ["Alt+Shift+F12", "Alt+Shift+F12", "Shift+A", "R", "Ctrl+H"].map(String::from).into();
-        assert_eq!(tidy_keys(&chosen), ["Alt+Shift+F12", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+H"]);
+        assert_eq!(tidy_keys(&chosen), ["Alt+Shift+F12", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+H", "Ctrl+Alt+0"]);
+        assert_eq!(with_shift("Ctrl+Alt+2").as_deref(), Some("Ctrl+Alt+Shift+2"));
+        assert_eq!(with_shift("Alt+Shift+F12"), None);
+        for good in ["https://a.test/x?y=1", "HTTP://a.test"] {
+            assert!(is_link(good), "{good}");
+        }
+        for bad in ["https://", "file:///C:/x", "ms-settings:", "javascript:1", "https://a b", "C:\\x"] {
+            assert!(!is_link(bad), "{bad}");
+        }
         for bad in ["", "Ctrl+", "Win+R", "Ctrl+Delete", "Ctrl+F13", "Ctrl+r"] {
             assert!(!valid_key(bad), "{bad}");
         }

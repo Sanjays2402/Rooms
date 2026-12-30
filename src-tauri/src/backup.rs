@@ -2,6 +2,7 @@
 //! because rooms can open programs.
 use crate::model::*;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Backup {
@@ -17,6 +18,12 @@ const LIGHTS: [&str; 6] = ["daybreak", "ember", "reef", "moss", "rose", "moon"];
 fn local(path: &str) -> bool {
     let b = path.as_bytes();
     b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+/// What a room may open from a file that came from elsewhere: web links, folders, and everyday documents.
+fn harmless(path: &str) -> bool {
+    const KINDS: [&str; 14] = ["pdf", "txt", "md", "csv", "docx", "xlsx", "pptx", "odt", "ods", "odp", "png", "jpg", "jpeg", "mp4"];
+    let kind = Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase());
+    is_link(path) || (local(path) && (kind.is_some_and(|k| KINDS.contains(&k.as_str())) || Path::new(path).is_dir()))
 }
 fn apps(list: &mut Vec<LaunchApp>) {
     list.retain(|a| {
@@ -67,7 +74,10 @@ pub fn read(text: &str) -> Result<Backup, String> {
         r.volume = r.volume.map(|v| v.min(100));
         r.note = short(&r.note, 160);
         r.before.clear();
-        apps(&mut r.opens);
+        let (mut places, mut opens): (Vec<_>, Vec<_>) = std::mem::take(&mut r.opens).into_iter().partition(|a| harmless(&a.path));
+        apps(&mut opens);
+        places.truncate(20);
+        r.opens = opens.into_iter().chain(places).collect();
         apps(&mut r.calls);
     }
     apps(&mut b.settings.everywhere);
@@ -95,11 +105,11 @@ mod tests {
     fn a_strange_copy_cannot_reach_outside() {
         let text = r#"{"version":1,"rooms":[
             {"id":"a","name":"  ","light":"laser","volume":250,"picture":"\\\\server\\x.jpg",
-             "opens":[{"path":"\\\\server\\evil.exe","name":"e"},{"path":"https://x.test/a.exe","name":"u"},{"path":"C:\\s.bat","name":"s"},{"path":"C:\\ok.exe","name":"ok"}]},
+             "opens":[{"path":"\\\\server\\evil.exe","name":"e"},{"path":"https://x.test/a.exe","name":"u"},{"path":"C:\\s.bat","name":"s"},{"path":"C:\\ok.exe","name":"ok"},{"path":"file:///C:/x.exe","name":"f"},{"path":"https://ok.test/","name":"l"},{"path":"\\\\server\\a.pdf","name":"n"}]},
             {"id":"b","name":"B"}]}"#;
         let r = &read(text).unwrap().rooms[0];
         assert_eq!((r.name.as_str(), r.light.as_str(), r.volume, r.picture.as_deref()), ("Room", "daybreak", Some(100), None));
-        assert_eq!(r.opens.len(), 1);
+        assert_eq!(r.opens.iter().map(|a| a.path.as_str()).collect::<Vec<_>>(), ["C:\\ok.exe", "https://x.test/a.exe", "https://ok.test/"]);
         for bad in ["{", r#"{"version":1,"rooms":[]}"#, r#"{"version":1,"rooms":[{"id":"..\\x"},{"id":"b"}]}"#, r#"{"version":1,"rooms":[{"id":"a"},{"id":"a"}]}"#, r#"{"version":9,"rooms":[{"id":"a"},{"id":"b"}]}"#] {
             assert!(read(bad).is_err(), "{bad}");
         }

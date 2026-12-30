@@ -284,6 +284,33 @@ test('gives a room its own light or dark mode, and keeps the screen on', async (
   await expect(page.getByRole('switch', { name: 'Keep the screen on' })).toBeChecked()
 })
 
+test('opens files, folders and links with a room', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Arrange It' }).click()
+  const panel = page.getByRole('dialog', { name: 'Arrange Game' })
+  await panel.getByRole('button', { name: 'Add a File' }).click()
+  await panel.getByRole('button', { name: 'Add a Folder' }).click()
+  await panel.getByRole('button', { name: 'Add a Link' }).click()
+  await page.keyboard.type('not a link')
+  await page.keyboard.press('Enter')
+  await expect(panel).toContainText('doesn’t look like a web address')
+  await panel.getByRole('textbox', { name: 'Web address' }).fill('www.example.com/guide')
+  await page.keyboard.press('Enter')
+  for (const name of ['Lease.pdf', 'Papers', 'example.com/guide'])
+    await expect(panel.getByRole('button', { name: `Remove ${name}`, exact: true })).toBeVisible()
+  await expect(panel.getByRole('textbox', { name: 'Web address' })).toHaveCount(0)
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  expect(violations.map((v) => v.id)).toEqual([])
+})
+
+test('has a key for the last room', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(
+    page.getByRole('button', { name: /^Ctrl ?Alt ?0 ?, change the key for: Back to the last room/ }),
+  ).toBeVisible()
+})
+
 test('changes a key, refuses a bad one, and puts it back', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Settings' }).click()

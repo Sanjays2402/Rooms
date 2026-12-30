@@ -176,6 +176,30 @@ fn windows_move_between_rooms_while_you_stay() {
 }
 
 #[test]
+fn a_folder_is_remembered_for_after_a_restart() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let place = dir.path().join("Lease papers");
+    std::fs::create_dir(&place).unwrap();
+    Command::new("explorer.exe").arg(&place).spawn().unwrap();
+    let window = || desk::open_windows("", &[]).into_iter().find(|w| w.title.starts_with("Lease papers"));
+    until("the folder opens", 30, || window().is_some());
+    sleep(Duration::from_secs(2));
+    let core = Core::new(dir.path().into());
+    core.enter("game", None, &[]).unwrap();
+    let mut book = Book::open(&dir.path().join("rooms.json"));
+    core.close();
+    if let Some(w) = window() {
+        unsafe { let _ = PostMessageW(Some(HWND(w.hwnd as *mut _)), WM_CLOSE, Default::default(), Default::default()); }
+    }
+    // The computer restarts: no window is left.
+    book.forget_dead(|_| false, true);
+    let before = &book.room("work").unwrap().before;
+    assert!(before.iter().any(|a| a.name == "Lease papers" && a.path.ends_with("Lease papers")), "{before:?}");
+}
+
+#[test]
 fn restoring_a_copy_brings_every_window_back_first() {
     if !allowed() { return }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

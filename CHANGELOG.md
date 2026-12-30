@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-29
+
+- Open files, folders and links with a room, as well as apps
+- Send the window in front to another room with a key: Ctrl+Alt+Shift and the room's number
+- Jump between your last two rooms with Ctrl+Alt+0
+- File Explorer folders open again after a restart, each in its own room
+
 ## 0.3.0 - 2026-12-29
 
 - Find any window, in any room: start typing in the hallway, and press Enter to go to it

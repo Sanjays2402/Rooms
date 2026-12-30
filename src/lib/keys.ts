@@ -21,3 +21,20 @@ export function spent(seconds: number): string {
     m = minutes % 60
   return !minutes ? '' : h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`
 }
+
+/** The same key with Shift held, which sends the window in front to that room. Null when it already uses Shift. */
+export const withShift = (key: string): string | null =>
+  key.includes('Shift+') ? null : key.replace(/\+([^+]+)$/, '+Shift+$1')
+
+/** A web address as typed, made whole: "github.com" becomes "https://github.com/". Null when it isn't one. */
+export function link(typed: string): string | null {
+  const text = typed.trim()
+  if (!text || /\s/.test(text)) return null
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`)
+    const real = url.hostname === 'localhost' || /[^.]\.[^.]/.test(url.hostname)
+    return /^https?:$/.test(url.protocol) && real && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
+  }
+}

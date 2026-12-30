@@ -18,6 +18,8 @@ import { MAX_ROOMS } from '../scene/shader'
 import { Week } from './week'
 import { AppIcon, Button, Choice, Group, Key, Panel, Pick, Range, Toggle } from './kit'
 
+const ROOM_NAME_LIMIT = 24
+
 const Kind = ({ path }: { path: string }) => {
   if (/\.(exe|lnk)$/i.test(path) && !/^https?:/i.test(path)) return <AppIcon icon={null} size={18} />
   const Icon = /^https?:/i.test(path) ? Globe : /\.[a-z0-9]{1,5}$/i.test(path) ? File : Folder
@@ -235,7 +237,7 @@ function RoomForm({
           name="room-name"
           aria-label="Name"
           autoComplete="off"
-          maxLength={24}
+          maxLength={ROOM_NAME_LIMIT}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => (name.trim() ? save({ name: name.trim() }) : setName(room.name))}
@@ -519,6 +521,33 @@ const IDEAS: [name: string, light: LightName][] = [
   ['Create', 'reef'],
   ['Quiet', 'moon'],
 ]
+function NewRoom({ onAdd }: { onAdd(name: string): void }) {
+  const [name, setName] = useState('')
+  const trimmed = name.trim()
+  return (
+    <form
+      className="flex w-full gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (trimmed) onAdd(trimmed)
+      }}
+    >
+      <input
+        name="new-room-name"
+        aria-label="New room name"
+        placeholder="New room name"
+        autoComplete="off"
+        maxLength={ROOM_NAME_LIMIT}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className="h-9 min-w-0 flex-1 rounded-control bg-field px-3 placeholder:text-quiet"
+      />
+      <Button type="submit" disabled={!trimmed}>
+        Add Room
+      </Button>
+    </form>
+  )
+}
 export function HallPanel({
   open,
   state,
@@ -570,6 +599,12 @@ export function HallPanel({
                 {n}
               </Button>
             ))}
+            <NewRoom
+              onAdd={(name) => {
+                const unused = IDEAS.find(([, light]) => !state.rooms.some((r) => r.light === light))
+                onAdd(name, unused?.[1] ?? 'moon')
+              }}
+            />
           </div>
         )}
       </Group>

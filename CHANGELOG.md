@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Give a room your own name when you add it in Settings
+
 ## 0.5.0 - 2026-12-30
 
 - Keep a room private: its apps, window names and note stay hidden until you walk in

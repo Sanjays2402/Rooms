@@ -199,6 +199,35 @@ test('names stay level when only some rooms have a time', async ({ page }) => {
   expect(new Set(tops).size).toBe(1)
 })
 
+test('adds a room with a name of your own from the keyboard', async ({ page }) => {
+  await open(page)
+  const settings = page.getByRole('button', { name: 'Settings' })
+  const panel = page.getByRole('dialog', { name: 'The Hallway' })
+  const name = panel.getByRole('textbox', { name: 'New room name' })
+  const add = panel.getByRole('button', { name: 'Add Room', exact: true })
+  await settings.press('Enter')
+  await panel.getByRole('button', { name: 'Quiet' }).press('Tab')
+  await expect(name).toBeFocused()
+  await expect(add).toBeDisabled()
+  await page.keyboard.type('   ')
+  await page.keyboard.press('Enter')
+  await expect(add).toBeDisabled()
+  await page.keyboard.type('Studio 2  ')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Studio 2', exact: true })).toBeVisible()
+
+  await settings.click()
+  await expect(name).toHaveValue('')
+  const long = 'A room for making things'
+  await name.fill(long + ' today')
+  await expect(name).toHaveValue(long)
+  await add.click()
+  await expect(page.getByRole('heading', { name: long, exact: true })).toBeVisible()
+  await settings.click()
+  await expect(panel).toContainText('The hallway is full')
+  await expect(name).toHaveCount(0)
+})
+
 test('adds rooms until the hallway is full, and removes one', async ({ page }) => {
   await open(page)
   for (const name of ['Movie', 'Study']) {

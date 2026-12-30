@@ -199,7 +199,11 @@ impl Book {
     pub fn open(path: &Path) -> Book {
         let Ok(text) = fs::read_to_string(path) else { return Book::default() };
         match serde_json::from_str::<Book>(&text) {
-            Ok(b) if (2..=MAX_ROOMS).contains(&b.rooms.len()) && b.room(&b.current).is_some() => b,
+            Ok(mut b) if (2..=MAX_ROOMS).contains(&b.rooms.len()) && b.room(&b.current).is_some() => {
+                // An older version knew fewer keys, and the page counts on there being one of each.
+                b.settings.keys = tidy_keys(&b.settings.keys);
+                b
+            }
             _ => {
                 let _ = fs::rename(path, path.with_extension("damaged.json"));
                 Book::default()
@@ -295,6 +299,16 @@ mod tests {
         b.forget_dead(|_| false, true);
         let names: Vec<_> = b.room("work").unwrap().before.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["Papers", "D:\\"]);
+    }
+
+    #[test]
+    fn a_book_from_an_older_version_gets_every_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rooms.json");
+        for keys in [r#"["Ctrl+Alt+H"]"#, r#"["Ctrl+Alt+H","Ctrl+Alt+1","Ctrl+Alt+2","Ctrl+Alt+3","Ctrl+Alt+4"]"#] {
+            fs::write(&path, format!(r#"{{"current":"work","rooms":[{{"id":"work"}},{{"id":"game"}}],"settings":{{"keys":{keys}}}}}"#)).unwrap();
+            assert_eq!(Book::open(&path).settings.keys, ["Ctrl+Alt+H", "Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4", "Ctrl+Alt+0"]);
+        }
     }
 
     #[test]

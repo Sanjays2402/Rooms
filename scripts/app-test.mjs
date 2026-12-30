@@ -140,6 +140,14 @@ async function again() {
 const app = start()
 await hallway()
 await photo('app-1-hall')
+if (process.exitCode) {
+  // Nothing after this means anything without a hallway, and every step would wait its longest.
+  console.log('FAIL stopping here')
+  execFileSync('taskkill', ['/F', '/PID', String(app.pid)])
+  panes.kill()
+  shell.kill()
+  process.exit()
+}
 await click(0.08, 0.48)
 await type('Send the invoice')
 await wait(500)

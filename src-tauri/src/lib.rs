@@ -301,6 +301,7 @@ fn give_up_later(app: &AppHandle, asked: Instant) {
             !page.ready && page.asked == Some(asked)
         };
         if stuck {
+            eprintln!("rooms: the hallway's page never got ready");
             if let Some(w) = app.get_webview_window("hall") {
                 close(&app, &w);
             }

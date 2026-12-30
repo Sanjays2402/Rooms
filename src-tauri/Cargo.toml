@@ -3,6 +3,7 @@ name = "rooms"
 version = "0.4.0"
 description = "Leave a room and come back to it exactly as it was"
 edition = "2021"
+license = "MIT"
 
 [lib]
 name = "rooms_lib"

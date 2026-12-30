@@ -12,7 +12,7 @@ export interface Api {
   moveRoom(id: string, by: -1 | 1): Promise<State>
   /** Its windows come to the room you are in. */
   removeRoom(id: string): Promise<State>
-  saveRoom(room: Omit<Room, 'panes' | 'today'>): Promise<State>
+  saveRoom(room: Omit<Room, 'panes' | 'today' | 'waiting'>): Promise<State>
   saveSettings(settings: Settings): Promise<State>
   /** Saves a copy of the rooms to a file the user picks. False when they change their mind. */
   exportRooms(): Promise<boolean>

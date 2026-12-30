@@ -71,6 +71,10 @@ pub fn read(text: &str) -> Result<Backup, String> {
             r.look = "keep".into();
         }
         r.picture = r.picture.take().filter(|p| local(p));
+        // Only ever compared with the devices that are connected, so a strange one does nothing.
+        for device in [&mut r.output, &mut r.input] {
+            *device = device.take().filter(|d| d.len() <= 300);
+        }
         r.volume = r.volume.map(|v| v.min(100));
         r.note = short(&r.note, 160);
         r.before.clear();
@@ -104,10 +108,11 @@ mod tests {
     #[test]
     fn a_strange_copy_cannot_reach_outside() {
         let text = r#"{"version":1,"rooms":[
-            {"id":"a","name":"  ","light":"laser","volume":250,"picture":"\\\\server\\x.jpg",
+            {"id":"a","input":"LONG","name":"  ","light":"laser","volume":250,"picture":"\\\\server\\x.jpg",
              "opens":[{"path":"\\\\server\\evil.exe","name":"e"},{"path":"https://x.test/a.exe","name":"u"},{"path":"C:\\s.bat","name":"s"},{"path":"C:\\ok.exe","name":"ok"},{"path":"file:///C:/x.exe","name":"f"},{"path":"https://ok.test/","name":"l"},{"path":"\\\\server\\a.pdf","name":"n"}]},
             {"id":"b","name":"B"}]}"#;
-        let r = &read(text).unwrap().rooms[0];
+        let r = &read(&text.replace("LONG", &"x".repeat(5000))).unwrap().rooms[0];
+        assert_eq!(r.input, None);
         assert_eq!((r.name.as_str(), r.light.as_str(), r.volume, r.picture.as_deref()), ("Room", "daybreak", Some(100), None));
         assert_eq!(r.opens.iter().map(|a| a.path.as_str()).collect::<Vec<_>>(), ["C:\\ok.exe", "https://x.test/a.exe", "https://ok.test/"]);
         for bad in ["{", r#"{"version":1,"rooms":[]}"#, r#"{"version":1,"rooms":[{"id":"..\\x"},{"id":"b"}]}"#, r#"{"version":1,"rooms":[{"id":"a"},{"id":"a"}]}"#, r#"{"version":9,"rooms":[{"id":"a"},{"id":"b"}]}"#] {

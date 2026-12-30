@@ -7,7 +7,7 @@ This file is for agents. People should start with [CONTRIBUTING.md](CONTRIBUTING
 ## Rules you must not break
 
 1. **Never close, kill or move someone's window.** Rooms only hides and shows windows.
-2. **Write it down first.** Anything that must be put back (hidden windows, wallpaper, mutes, light or dark mode) is saved to `rooms.json` before it is touched. A crash at any moment must lose nothing. Follow `enter` and `dress` in `src-tauri/src/core.rs`.
+2. **Write it down first.** Anything that must be put back (hidden windows, wallpaper, mutes, light or dark mode, pointer acceleration) is saved to `rooms.json` before it is touched. A crash at any moment must lose nothing. Follow `enter` and `dress` in `src-tauri/src/core.rs`.
 3. **Nothing leaves the computer.** No accounts, tracking or network requests.
 4. **Don't trust a restored copy.** `src-tauri/src/backup.rs` checks everything in the file, because rooms can open programs. A new field needs a check there too.
 5. **Old settings must keep working.** Add new fields with a default, and never assume a saved list is as long as today's.
@@ -47,7 +47,7 @@ cd src-tauri && cargo test --locked
 | `src-tauri/src/model.rs` | What is saved, and reading older versions of it |
 | `src-tauri/src/desk.rs` | Finding, hiding and showing windows, and their icons |
 | `src-tauri/src/lib.rs` | The app itself: commands, keys, tray menu, opening the hallway |
-| `src-tauri/src/{wall,look,sound,games}.rs` | Wallpaper, light or dark mode, sound, spotting games |
+| `src-tauri/src/{wall,look,pointer,sound,games}.rs` | Wallpaper, light or dark mode, the pointer, sound, spotting games |
 | `src/App.tsx` | The hallway |
 | `src/ui/` | Panels, the Find box, the week, shared controls |
 | `src/scene/` | The light and the doors, drawn with WebGL |

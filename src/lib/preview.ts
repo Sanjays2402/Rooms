@@ -36,6 +36,10 @@ const blank = (id: string, name: string, light: LightName): Room => ({
   calls: [],
   look: 'keep',
   awake: false,
+  input: null,
+  steady: false,
+  private: false,
+  waiting: 0,
   today: 0,
   panes: [],
 })
@@ -46,6 +50,10 @@ export function preview(): Api {
     current: 'work',
     outputs: [
       { id: 'speakers', name: 'Speakers (Realtek)' },
+      { id: 'headset', name: 'Headset' },
+    ],
+    inputs: [
+      { id: 'webcam', name: 'Webcam' },
       { id: 'headset', name: 'Headset' },
     ],
     settings: {
@@ -84,6 +92,10 @@ export function preview(): Api {
         calls: [],
         look: 'keep',
         awake: false,
+        input: null,
+        steady: false,
+        private: false,
+        waiting: 0,
         today: q.has('time') ? 7860 : 0,
         panes: q.has('empty')
           ? []
@@ -114,6 +126,10 @@ export function preview(): Api {
         calls: [],
         look: 'keep',
         awake: false,
+        input: null,
+        steady: false,
+        private: false,
+        waiting: 0,
         today: q.has('time') ? 2520 : 0,
         panes: q.has('fresh') ? [] : [pane('5', 'Library', 'Library'), pane('6', 'Chat', 'Friends')],
       },
@@ -122,9 +138,21 @@ export function preview(): Api {
   const more = [blank('movie', 'Movie', 'rose'), blank('study', 'Study', 'moss')]
   state.rooms.push(...more.slice(0, +(q.get('more') ?? 0)))
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
-  const edit = async (next: Partial<State>) => (state = { ...state, ...next })
+  // As the real one does: a private room tells only how many windows it has.
+  const told = (): State => ({
+    ...state,
+    rooms: state.rooms.map((r) => ({
+      ...r,
+      waiting: r.panes.length,
+      ...(r.private && r.id !== state.current ? { note: '', before: [], panes: [] } : {}),
+    })),
+  })
+  const edit = async (next: Partial<State>) => {
+    state = { ...state, ...next }
+    return told()
+  }
   return {
-    state: async () => state,
+    state: async () => told(),
     async enter(id, note, carry) {
       await wait(60)
       if (q.has('fail')) throw new Error('Windows didn’t answer. Nothing was moved.')
@@ -167,7 +195,20 @@ export function preview(): Api {
         rooms: rooms.map((r) => (r.id === state.current ? { ...r, panes: [...r.panes, ...gone.panes] } : r)),
       })
     },
-    saveRoom: (room) => edit({ rooms: state.rooms.map((r) => (r.id === room.id ? { ...r, ...room } : r)) }),
+    saveRoom: (room) =>
+      edit({
+        rooms: state.rooms.map((r) =>
+          r.id === room.id
+            ? {
+                ...r,
+                ...room,
+                panes: r.panes,
+                before: r.before,
+                note: r.id === state.current ? room.note : r.note,
+              }
+            : r,
+        ),
+      }),
     saveSettings: (settings) => edit({ settings }),
     reopen: () =>
       edit({ rooms: state.rooms.map((r) => (r.id === state.current ? { ...r, before: [] } : r)) }),

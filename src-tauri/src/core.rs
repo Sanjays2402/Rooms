@@ -1,5 +1,5 @@
 //! Moving between rooms. Rule one: write it down first, then touch the window.
-use crate::{backup, desk, games, look, model::*, sound, wall};
+use crate::{backup, desk, games, look, model::*, pointer, sound, wall};
 use serde::Serialize;
 use std::{collections::{BTreeMap, HashSet}, path::{Path, PathBuf}, sync::Mutex, thread, time::Duration};
 
@@ -29,6 +29,8 @@ pub struct RoomView {
     #[serde(flatten)]
     room: Room,
     panes: Vec<Pane>,
+    /// How many windows it has. For a private room this is all that is told.
+    waiting: usize,
     /// Seconds in this room today.
     today: u64,
 }
@@ -42,6 +44,7 @@ pub struct State {
     pub current: String,
     pub rooms: Vec<RoomView>,
     pub outputs: Vec<Output>,
+    pub inputs: Vec<Output>,
     pub settings: Settings,
     pub taken: Vec<String>,
     /// Seconds in each room, by day, up to and including today.
@@ -89,11 +92,17 @@ impl Core {
         let rooms = b.rooms.iter().map(|r| {
             let today = if b.day == day { b.spent.get(&r.id).copied().unwrap_or(0) } else { 0 };
             let list = if r.id == b.current { &here } else { &b.hidden };
-            let panes = list.iter().filter(|w| w.main && w.room == r.id);
-            RoomView { room: r.clone(), today, panes: panes.map(|w| Pane { id: w.hwnd.to_string(), title: w.title.clone(), app: w.app.clone(), icon: desk::icon(&w.exe) }).collect() }
+            let panes: Vec<_> = list.iter().filter(|w| w.main && w.room == r.id).collect();
+            let waiting = panes.len();
+            if r.private && r.id != b.current {
+                // The page never hears what is inside, so it can't show it by mistake.
+                return RoomView { room: Room { note: String::new(), before: vec![], ..r.clone() }, today, waiting, panes: vec![] };
+            }
+            RoomView { room: r.clone(), today, waiting, panes: panes.into_iter().map(|w| Pane { id: w.hwnd.to_string(), title: w.title.clone(), app: w.app.clone(), icon: desk::icon(&w.exe) }).collect() }
         });
         let rooms = rooms.collect();
-        State { current: b.current.clone(), rooms, outputs: sound::outputs().into_iter().map(|(id, name)| Output { id, name }).collect(), settings: b.settings.clone(), taken, past }
+        let named = |list: Vec<(String, String)>| list.into_iter().map(|(id, name)| Output { id, name }).collect();
+        State { current: b.current.clone(), rooms, outputs: named(sound::outputs()), inputs: named(sound::inputs()), settings: b.settings.clone(), taken, past }
     }
 
     /// Returns the windows that wouldn't be put away. The ones in `carry` come along, with their dialogs.
@@ -237,8 +246,25 @@ impl Core {
             }
             _ => {}
         }
+        match (room.steady, b.own_pointer) {
+            (true, own) => {
+                b.own_pointer = own.or_else(pointer::current);
+                if b.own_pointer.is_some() && self.save(b).is_ok() {
+                    pointer::set(pointer::STEADY);
+                }
+            }
+            (false, Some(own)) => {
+                if pointer::set(own) {
+                    b.own_pointer = None;
+                }
+            }
+            _ => {}
+        }
         if let Some(o) = &room.output {
             let _ = sound::use_output(o);
+        }
+        if let Some(i) = &room.input {
+            let _ = sound::use_input(i);
         }
         if let Some(v) = room.volume {
             let _ = sound::set_volume(v);
@@ -352,10 +378,13 @@ impl Core {
     pub fn save_room(&self, room: Room) -> Result<(), String> {
         sound::com();
         let mut b = self.book.lock().unwrap();
+        let here = b.current == room.id;
         let Some(r) = b.room_mut(&room.id) else { return Err("That room doesn’t exist.".into()) };
-        let looks = (&r.wall, &r.picture, &r.output, r.volume, &r.look) != (&room.wall, &room.picture, &room.output, room.volume, &room.look);
-        *r = Room { before: std::mem::take(&mut r.before), ..room.clone() };
-        if looks && b.current == room.id {
+        let looks = (&r.wall, &r.picture, &r.output, r.volume, &r.look, &r.input, r.steady) != (&room.wall, &room.picture, &room.output, room.volume, &room.look, &room.input, room.steady);
+        // The page isn't told the note of a private room, so what it sends back for another room says nothing.
+        let note = if here { room.note.clone() } else { std::mem::take(&mut r.note) };
+        *r = Room { before: std::mem::take(&mut r.before), note, ..room.clone() };
+        if looks && here {
             self.dress(&mut b, &room);
         }
         self.save(&b)
@@ -461,6 +490,9 @@ impl Core {
         if b.own_look.is_some_and(look::set) {
             b.own_look = None;
         }
+        if b.own_pointer.is_some_and(pointer::set) {
+            b.own_pointer = None;
+        }
         if let Some(own) = &b.own_wall {
             // Stays written down until it is seen on screen, so the next start tries again.
             if wall::restore(own) {
@@ -525,7 +557,7 @@ pub fn guard(folder: &Path, wait: impl FnOnce()) {
     let path = folder.join("rooms.json");
     let mut b = Book::open(&path);
     desk::show(&b.hidden);
-    if b.resting || (b.hidden.is_empty() && b.hushed.is_empty() && b.own_wall.is_none() && b.own_look.is_none()) {
+    if b.resting || (b.hidden.is_empty() && b.hushed.is_empty() && b.own_wall.is_none() && b.own_look.is_none() && b.own_pointer.is_none()) {
         return;
     }
     Core::release(&mut b);

@@ -1,5 +1,5 @@
 //! Moves real windows, so it only runs where nobody is working: set ROOMS_DESKTOP_TESTS=1, as CI does.
-use rooms_lib::{core::Core, desk, model::{Book, Hidden}};
+use rooms_lib::{core::{guard, Core}, desk, model::{Book, Hidden}, pointer};
 use std::{
     io::{BufRead, BufReader},
     path::PathBuf,
@@ -172,6 +172,56 @@ fn windows_move_between_rooms_while_you_stay() {
     assert_eq!(p.look(), before);
     assert!(hidden().is_empty());
     assert!(core.move_windows(&[p.1[0]], "nowhere").is_err());
+    core.close();
+}
+
+#[test]
+fn the_pointer_is_steady_in_one_room_and_yours_everywhere_else() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let own = [6, 10, 1];
+    assert!(pointer::set(own));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rooms.json");
+    let mut game = Book::default().rooms.remove(1);
+    game.steady = true;
+    let core = Core::new(dir.path().into());
+    core.save_room(game).unwrap();
+    assert_eq!(pointer::current(), Some(own), "you aren't in that room yet");
+    core.enter("game", None, &[]).unwrap();
+    assert_eq!(pointer::current(), Some(pointer::STEADY));
+    assert_eq!(Book::open(&path).own_pointer, Some(own));
+    core.enter("work", None, &[]).unwrap();
+    assert_eq!((pointer::current(), Book::open(&path).own_pointer), (Some(own), None));
+    // Rooms is gone without a word, and the guard puts it right.
+    core.enter("game", None, &[]).unwrap();
+    drop(core);
+    guard(dir.path(), || {});
+    assert_eq!((pointer::current(), Book::open(&path).own_pointer), (Some(own), None));
+}
+
+#[test]
+fn a_private_room_tells_nothing_until_you_walk_in() {
+    if !allowed() { return }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Panes::open(&[], 5);
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(dir.path().into());
+    let mut work = Book::default().rooms.remove(0);
+    work.private = true;
+    core.save_room(work.clone()).unwrap();
+    core.enter("game", Some("Call Meera".into()), &[]).unwrap();
+    let told = serde_json::to_string(&core.state(vec![])).unwrap();
+    for secret in ["Maximised", "Minimised", "Call Meera"] {
+        assert!(!told.contains(secret), "{secret} was told");
+    }
+    // Changing it from the hallway must not lose the note that the page never saw.
+    work.name = "Desk".into();
+    core.save_room(work).unwrap();
+    core.enter("work", None, &[]).unwrap();
+    let told = serde_json::to_string(&core.state(vec![])).unwrap();
+    assert!(told.contains("Maximised") && told.contains("Call Meera") && told.contains("Desk"));
+    assert_eq!(p.shown(), 5);
     core.close();
 }
 

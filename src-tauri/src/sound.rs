@@ -42,11 +42,17 @@ fn devices() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
 
-/// Connected outputs, as (id, name).
 pub fn outputs() -> Vec<(String, String)> {
+    connected(eRender)
+}
+pub fn inputs() -> Vec<(String, String)> {
+    connected(eCapture)
+}
+/// Connected devices, as (id, name).
+fn connected(which: EDataFlow) -> Vec<(String, String)> {
     let read = || -> Result<Vec<(String, String)>> {
         unsafe {
-            let all = devices()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+            let all = devices()?.EnumAudioEndpoints(which, DEVICE_STATE_ACTIVE)?;
             (0..all.GetCount()?)
                 .map(|i| {
                     let d = all.Item(i)?;
@@ -62,8 +68,14 @@ pub fn outputs() -> Vec<(String, String)> {
 }
 
 pub fn use_output(id: &str) -> Result<()> {
-    if !outputs().iter().any(|(o, _)| o == id) {
-        return Ok(()); // unplugged: leave the sound where it is
+    use_device(id, &outputs())
+}
+pub fn use_input(id: &str) -> Result<()> {
+    use_device(id, &inputs())
+}
+fn use_device(id: &str, connected: &[(String, String)]) -> Result<()> {
+    if !connected.iter().any(|(o, _)| o == id) {
+        return Ok(()); // unplugged: leave things as they are
     }
     unsafe {
         let policy: IPolicyConfig = CoCreateInstance(&POLICY, None, CLSCTX_ALL)?;

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { Api } from '../lib/api'
 import { chord, choosing, link, withShift } from '../lib/keys'
 import {
+  type Device,
   FIRST_KEYS,
   LIGHTS,
   type LaunchApp,
@@ -137,6 +138,7 @@ export function RoomPanel({
   at,
   count,
   outputs,
+  inputs,
   api,
   onSave,
   onMove,
@@ -147,7 +149,8 @@ export function RoomPanel({
   /** Where this room's door stands, and how many doors there are. */
   at: number
   count: number
-  outputs: State['outputs']
+  outputs: Device[]
+  inputs: Device[]
   api: Api
   onSave(change: Partial<Room>): void
   onMove(by: -1 | 1): void
@@ -161,8 +164,43 @@ export function RoomPanel({
       note="What this room does when you walk in."
       onClose={onClose}
     >
-      {room && <RoomForm key={room.id} {...{ room, at, count, outputs, api, onSave, onMove, onRemove }} />}
+      {room && (
+        <RoomForm key={room.id} {...{ room, at, count, outputs, inputs, api, onSave, onMove, onRemove }} />
+      )}
     </Panel>
+  )
+}
+function DevicePick({
+  title,
+  label,
+  value,
+  devices,
+  onChange,
+}: {
+  title: string
+  label: string
+  value: string | null
+  devices: Device[]
+  onChange(id: string | null): void
+}) {
+  return (
+    <div className="mb-3">
+      <p aria-hidden="true" className="mb-1.5 text-small text-quiet">
+        {title}
+      </p>
+      <Pick
+        label={label}
+        value={value ?? ''}
+        options={[
+          { value: '', label: 'Whatever is in use' },
+          ...devices.map((d) => ({ value: d.id, label: d.name })),
+          ...(value && !devices.some((d) => d.id === value)
+            ? [{ value, label: 'A device that isn’t connected' }]
+            : []),
+        ]}
+        onChange={(v) => onChange(v || null)}
+      />
+    </div>
   )
 }
 function RoomForm({
@@ -170,6 +208,7 @@ function RoomForm({
   at,
   count,
   outputs,
+  inputs,
   api,
   onSave,
   onMove,
@@ -178,7 +217,8 @@ function RoomForm({
   room: Room
   at: number
   count: number
-  outputs: State['outputs']
+  outputs: Device[]
+  inputs: Device[]
   api: Api
   onSave(change: Partial<Room>): void
   onMove(by: -1 | 1): void
@@ -255,7 +295,7 @@ function RoomForm({
           <p className="mt-2 truncate text-small text-quiet">{room.picture.split(/[\\/]/).at(-1)}</p>
         )}
       </Group>
-      <Group title="Screen">
+      <Group title="Screen and Mouse">
         <Choice
           label="Light or dark mode"
           value={room.look}
@@ -273,20 +313,28 @@ function RoomForm({
             on={room.awake}
             onChange={(awake) => save({ awake })}
           />
+          <Toggle
+            label="Steady aim"
+            note="Turns off pointer acceleration, so the same hand movement always goes the same distance."
+            on={room.steady}
+            onChange={(steady) => save({ steady })}
+          />
         </div>
       </Group>
       <Group title="Sound">
-        <Pick
+        <DevicePick
+          title="Plays through"
           label="Sound comes from"
-          value={room.output ?? ''}
-          options={[
-            { value: '', label: 'Whatever is in use' },
-            ...outputs.map((o) => ({ value: o.id, label: o.name })),
-            ...(room.output && !outputs.some((o) => o.id === room.output)
-              ? [{ value: room.output, label: 'A device that isn’t connected' }]
-              : []),
-          ]}
-          onChange={(v) => save({ output: v || null })}
+          value={room.output}
+          devices={outputs}
+          onChange={(output) => save({ output })}
+        />
+        <DevicePick
+          title="Microphone"
+          label="Microphone"
+          value={room.input}
+          devices={inputs}
+          onChange={(input) => save({ input })}
         />
         <div className="mt-2">
           <Toggle
@@ -319,11 +367,19 @@ function RoomForm({
         </div>
         <Apps apps={room.calls} empty="No other apps." api={api} onChange={(calls) => save({ calls })} />
       </Group>
+      <Group title="Privacy">
+        <Toggle
+          label="Keep this room private"
+          note="Its apps, window names and note stay out of the hallway until you walk in. Useful when you share your screen."
+          on={room.private}
+          onChange={(on) => save({ private: on })}
+        />
+      </Group>
       {onRemove && (
         <Group
           title="Remove This Room"
           note={
-            room.panes.length
+            room.waiting
               ? 'Its windows come to the room you’re in. Nothing is closed.'
               : 'Its light, note and settings are forgotten.'
           }
@@ -483,7 +539,7 @@ export function HallPanel({
   onClose(): void
 }) {
   const s = state.settings,
-    away = state.rooms.filter((r) => r.id !== state.current).reduce((n, r) => n + r.panes.length, 0),
+    away = state.rooms.filter((r) => r.id !== state.current).reduce((n, r) => n + r.waiting, 0),
     [sure, setSure] = useState(false)
   useEffect(() => setSure(false), [open])
   // Each with its place in the settings, where the last room's key comes after every door's.

@@ -4,6 +4,7 @@ pub mod desk;
 pub mod games;
 pub mod look;
 pub mod model;
+pub mod pointer;
 pub mod sound;
 mod wall;
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-30
+
+- Keep a room private: its apps, window names and note stay hidden until you walk in
+- Steady aim: turn off pointer acceleration in a room, for games. Yours comes back when you leave.
+- Give a room its own microphone
+- Fixed: letters could go missing when you typed quickly to find a window
+
 ## 0.4.0 - 2026-12-29
 
 - Open files, folders and links with a room, as well as apps

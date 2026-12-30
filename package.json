@@ -1,7 +1,7 @@
 {
   "name": "rooms",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Leave a room and come back to it exactly as it was.",
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,5 @@
 import { animate, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Search, Settings as Gear } from 'lucide-react'
+import { ArrowLeft, Lock, Search, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Api } from './lib/api'
 import { choosing, spent } from './lib/keys'
@@ -246,7 +246,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
       if (
         phase === 'hall' &&
         panel === 'find' &&
-        e.target === document.body &&
+        !(e.target as HTMLElement).closest('[role=dialog]') &&
         e.key.length === 1 &&
         !e.ctrlKey
       ) {
@@ -416,6 +416,7 @@ function Hallway({ api, state, setState }: { api: Api; state: State; setState(s:
         at={target ? state.rooms.findIndex((r) => r.id === target.id) : 0}
         count={state.rooms.length}
         outputs={state.outputs}
+        inputs={state.inputs}
         api={api}
         onSave={(change) => save(target.id, change)}
         onMove={(by) => {
@@ -503,7 +504,8 @@ function Doorway({
   onCarry(ids: string[]): void
 }) {
   const box = doorBox(index, view, size.width, size.height),
-    windows = room.panes.length,
+    windows = room.waiting,
+    shut = room.private && !here,
     along = here ? room.panes.filter((p) => carry.includes(p.id)).length : 0,
     back = room.before.length,
     status = here
@@ -511,7 +513,7 @@ function Doorway({
         ? `${plural(along, 'window')} coming with you`
         : 'You’re here'
       : windows
-        ? `${plural(windows, 'window')} waiting`
+        ? `${plural(windows, 'window')} ${shut ? 'inside' : 'waiting'}`
         : back
           ? `${plural(back, 'app')} will reopen`
           : 'Empty',
@@ -574,6 +576,12 @@ function Doorway({
         className="absolute flex -translate-x-1/2 items-center gap-0.5 text-ink"
         style={{ left: box.left + box.width / 2, top: box.top + box.height + box.scale * 0.07 }}
       >
+        {shut && (
+          <li className="flex h-11 items-center gap-2 text-small text-quiet">
+            <Lock size={14} aria-hidden="true" />
+            Private
+          </li>
+        )}
         {some.map((list) => {
           const [p] = list,
             ids = list.map((x) => x.id),

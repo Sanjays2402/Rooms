@@ -270,7 +270,7 @@ if (!existsSync(join(data, 'rooms.json'))) check('the book is still there', fals
 // Flags: a cold start can walk straight into a room, and a second copy can move the open one.
 // (The section above leaves the book in Game with every window back on screen, so they belong to Game.)
 const cli = spawn(`${release}/rooms.exe`, ['--room', 'work'], { env, stdio: 'inherit' })
-await hallway()
+// It walks straight in, so the hallway may be gone before anyone can look for it.
 check('--room work walks straight into Work', await arrives('work', 0), await where())
 await gone()
 execFileSync(`${release}/rooms.exe`, ['--room', 'game'], { env })

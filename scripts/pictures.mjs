@@ -63,6 +63,14 @@ await Promise.all([
     await p.mouse.move(5, 5)
     await shoot(p, 'opens')
   }),
+  open('dark', `?more=1&note=${encodeURIComponent(note)}`).then(async (p) => {
+    await p.getByRole('button', { name: 'Arrange It' }).click()
+    await p.clock.runFor(600)
+    await p.getByRole('switch', { name: 'Keep this room private' }).click()
+    await p.keyboard.press('Escape')
+    await p.mouse.move(5, 5)
+    await shoot(p, 'private')
+  }),
   open('light', '?time&more=1').then(async (p) => {
     await p.getByRole('button', { name: 'Settings' }).click()
     await p.clock.runFor(600)

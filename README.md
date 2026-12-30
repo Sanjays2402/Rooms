@@ -59,7 +59,7 @@ Start with Work and Game. Add up to two more, such as Movie or Study.
 
 ## Make each room yours
 
-Give a room its own light, wallpaper, volume, and speakers or headset. It can switch Windows to dark mode, or keep the screen on for a film. When you leave, your own wallpaper and light or dark mode come back.
+Give a room its own light, wallpaper, volume, microphone, and speakers or headset. It can switch Windows to dark mode, keep the screen on for a film, or turn off pointer acceleration for a steadier aim in games. When you leave, your own wallpaper, light or dark mode and pointer come back.
 
 ![Choosing a light for the Game room](docs/arrange.jpg)
 
@@ -70,6 +70,12 @@ Choose the apps, files, folders and links that open with it.
 By day, the hallway is bright. It follows the light or dark setting in Windows.
 
 ![The hallway by day](docs/day.jpg)
+
+## Keep a room private
+
+Sharing your screen? A private room shows only how many windows are inside. Its apps, window names and note stay hidden until you walk in.
+
+![A private room, with its apps and note hidden](docs/private.jpg)
 
 ## Keys
 

@@ -45,10 +45,16 @@ pub struct Room {
     pub look: String,
     /// The screen stays on while you are here.
     pub awake: bool,
+    /// The microphone to use, or None to leave it alone.
+    pub input: Option<String>,
+    /// No pointer acceleration while you are here.
+    pub steady: bool,
+    /// Its apps, windows and note aren't shown until you walk in.
+    pub private: bool,
 }
 impl Default for Room {
     fn default() -> Self {
-        Room { id: String::new(), name: String::new(), light: "daybreak".into(), wall: "keep".into(), picture: None, volume: None, output: None, opens: vec![], note: String::new(), before: vec![], games: false, calls: vec![], look: "keep".into(), awake: false }
+        Room { id: String::new(), name: String::new(), light: "daybreak".into(), wall: "keep".into(), picture: None, volume: None, output: None, opens: vec![], note: String::new(), before: vec![], games: false, calls: vec![], look: "keep".into(), awake: false, input: None, steady: false, private: false }
     }
 }
 
@@ -86,6 +92,8 @@ pub struct Book {
     pub own_wall: Option<String>,
     /// The user's own light or dark mode, from before a room changed it: apps, then Windows.
     pub own_look: Option<[bool; 2]>,
+    /// The user's own pointer acceleration, from before a room changed it.
+    pub own_pointer: Option<[i32; 3]>,
     /// Windows is shutting down: everything is on screen, but the rooms are still written down for next time.
     pub resting: bool,
     /// The day that `spent` is about, and the seconds in each room on that day.
@@ -97,7 +105,7 @@ pub struct Book {
 impl Default for Book {
     fn default() -> Self {
         let room = |id: &str, name: &str, light: &str| Room { id: id.into(), name: name.into(), light: light.into(), ..Room::default() };
-        Book { current: "work".into(), last: None, rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, own_look: None, resting: false, day: String::new(), spent: BTreeMap::new(), past: BTreeMap::new() }
+        Book { current: "work".into(), last: None, rooms: vec![room("work", "Work", "daybreak"), room("game", "Game", "ember")], settings: Settings::default(), hidden: vec![], hushed: vec![], own_wall: None, own_look: None, own_pointer: None, resting: false, day: String::new(), spent: BTreeMap::new(), past: BTreeMap::new() }
     }
 }
 

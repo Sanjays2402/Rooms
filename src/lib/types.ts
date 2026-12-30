@@ -9,6 +9,10 @@ export interface LaunchApp {
   path: string
   name: string
 }
+export interface Device {
+  id: string
+  name: string
+}
 export type Look = 'keep' | 'light' | 'dark'
 export type Wall = 'keep' | 'light' | 'picture'
 export interface Room {
@@ -31,6 +35,14 @@ export interface Room {
   look: Look
   /** The screen stays on while you are here. */
   awake: boolean
+  /** The microphone to use, or null to leave it alone. */
+  input: string | null
+  /** No pointer acceleration while you are here. */
+  steady: boolean
+  /** Its apps, windows and note aren't told to the page until you walk in. Only `waiting` is. */
+  private: boolean
+  /** How many windows it has. */
+  waiting: number
   /** Seconds spent here today. */
   today: number
 }
@@ -47,7 +59,8 @@ export const FIRST_KEYS = ['Ctrl+Alt+R', 'Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3
 export interface State {
   current: string
   rooms: Room[]
-  outputs: { id: string; name: string }[]
+  outputs: Device[]
+  inputs: Device[]
   settings: Settings
   /** Keys that another program already uses. */
   taken: string[]
